@@ -1,0 +1,197 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { CircleHelp, Info, X } from "lucide-react";
+
+type Guide = {
+  summary: string;
+  steps: string[];
+  tips?: string[];
+};
+
+/**
+ * One quick guide per screen. Keep each guide short: what the screen is for,
+ * the few steps a user takes there, and where the next step lives.
+ */
+export const GUIDES: Record<string, Guide> = {
+  Playground: {
+    summary:
+      "Chat with a deployed model. Answers come from the model's rules and source evidence (LKM), optionally phrased by the small language model (SLM).",
+    steps: [
+      "Pick a deployed model in the bar above the chat.",
+      "Ask a question, or click one of the suggested prompts.",
+      "Click “View evidence” under an answer to open the Inspector with the cited passages and the evaluated rules.",
+      "Use the thumbs to save a good answer as a test case or flag a bad one for review.",
+    ],
+    tips: [
+      "Think mode: Auto lets the system decide, Deep runs the full SLM reasoning pass, LKM only skips the SLM.",
+      "Switch Text to JSON to get structured output, the same as an LLM's response_format.",
+      "Start a fresh conversation with “New chat” in the sidebar.",
+    ],
+  },
+  "Model Builder": {
+    summary:
+      "The guided path from documents to a working model. Each step shows a check mark when it's done.",
+    steps: [
+      "Create: name the model and pick Simple (one-click) or Governed (reviewer sign-off) mode.",
+      "Knowledge: add documents on the Knowledge screen.",
+      "Compile: turn the documents into concepts, rules and synthetic questions.",
+      "Build & test: train the CPU model, read its quality score, then test it in the Playground.",
+      "Export: download the portable .lkm file or copy the API snippet.",
+    ],
+    tips: [
+      "Switch between existing models with the model picker at the top of the screen.",
+      "Governed models need an approved revision in Rules & review before they can be built.",
+    ],
+  },
+  Knowledge: {
+    summary:
+      "The single place to add, inspect and correct the documents your model learns from.",
+    steps: [
+      "Drop PDF, DOC, DOCX, Markdown or TXT files on the upload area.",
+      "Click a source to see its extracted evidence blocks and its OKF (Open Knowledge Format) document.",
+      "Fix any extraction mistakes in the OKF editor and save; the source is re-verified.",
+      "When your sources are ready, continue to Compile in the Model Builder.",
+    ],
+    tips: [
+      "“% anchored” is how much of the OKF text is quoted verbatim from the original document. Higher is safer.",
+      "“Apply candidates” adds this source's rule candidates straight into the rule draft for manual editing.",
+    ],
+  },
+  "Rules & review": {
+    summary:
+      "Edit the model's typed rules directly and approve revisions. Use this for Governed models or fine control.",
+    steps: [
+      "Rules: edit goals, rules, source dispositions and examples as JSON, then save the draft.",
+      "Review: mark each source passage as approved, illustrative, reference or excluded.",
+      "Approve the revision with a reviewer identity (switch identity in the profile menu).",
+      "Build the approved revision in Model Builder → Build & test.",
+    ],
+    tips: [
+      "Saving the draft creates a new revision; approval always applies to one exact revision.",
+    ],
+  },
+  Evaluations: {
+    summary: "Check that a build answers correctly before you deploy it.",
+    steps: [
+      "Pick a build. The newest build is selected by default.",
+      "Run the case suite: each case lists facts and the expected outcome.",
+      "Use “Find changed cases” to compare the current draft with that build.",
+      "Use “Test a single case” to evaluate one goal with your own facts against a deployment.",
+    ],
+    tips: [
+      "Thumbs-up answers from the Playground are added to the case suite automatically.",
+    ],
+  },
+  Deployments: {
+    summary:
+      "Release a build to development, staging or production, and roll back if needed.",
+    steps: [
+      "Pick the build and the target environment.",
+      "Click “Deploy build”. Each deploy increases the environment's generation number.",
+      "Use “Roll back” on a release to restore the previous build.",
+    ],
+    tips: [
+      "Deploying needs the operator role. Switch identity in the profile menu when using demo accounts.",
+      "To download a build as a file, use Model Builder → Export.",
+    ],
+  },
+  Operations: {
+    summary:
+      "Run the workspace: engine health, background jobs, access, API keys and connectors.",
+    steps: [
+      "Health: start or benchmark the local SLM engine (llama.cpp) and watch worker jobs.",
+      "Access & keys: grant people a role on this project, create API keys and read the audit log.",
+      "Connectors: register an HTTP tool that rules can call (administrator only).",
+    ],
+  },
+};
+
+const SEEN = "lf-guide-seen";
+
+/** The help icon shown in the top bar of every screen. */
+export function HelpButton({ page }: { page: string }) {
+  const [open, setOpen] = useState(false);
+  const [fresh, setFresh] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const guide = GUIDES[page];
+
+  useEffect(() => {
+    setOpen(false);
+    const seen: string[] = JSON.parse(localStorage.getItem(SEEN) || "[]");
+    setFresh(!seen.includes(page));
+  }, [page]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  function toggle() {
+    if (!open && fresh) {
+      const seen: string[] = JSON.parse(localStorage.getItem(SEEN) || "[]");
+      localStorage.setItem(SEEN, JSON.stringify([...seen, page]));
+      setFresh(false);
+    }
+    setOpen(!open);
+  }
+
+  if (!guide) return null;
+  return (
+    <div className="helpwrap" ref={box}>
+      <button
+        className={"icon helpbtn " + (fresh ? "fresh" : "")}
+        aria-label="Quick guide"
+        aria-expanded={open}
+        title="Quick guide for this screen"
+        onClick={toggle}
+      >
+        <CircleHelp size={18} />
+      </button>
+      {open && (
+        <div className="guide" role="dialog" aria-label={page + " quick guide"}>
+          <div className="row between">
+            <b>{page} · Quick guide</b>
+            <button
+              className="icon"
+              aria-label="Close guide"
+              onClick={() => setOpen(false)}
+            >
+              <X size={15} />
+            </button>
+          </div>
+          <p>{guide.summary}</p>
+          <ol>
+            {guide.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
+          {guide.tips && (
+            <ul>
+              {guide.tips.map((s) => (
+                <li key={s}>{s}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A small (i) icon with a hover / focus tooltip, placed next to headings. */
+export function Tip({ text }: { text: string }) {
+  return (
+    <span className="tip" tabIndex={0} aria-label={text} data-tip={text}>
+      <Info size={13} />
+    </span>
+  );
+}

@@ -105,7 +105,6 @@ select:focus-visible {
 .row,
 .actions,
 .textlink,
-.filterbar,
 .worktitle,
 .tabs,
 .recent button {
@@ -198,10 +197,6 @@ select:focus-visible {
 }
 .nav.active svg {
   color: var(--mint);
-}
-.navend {
-  margin-left: auto;
-  color: var(--dim);
 }
 nav {
   margin-bottom: 25px;
@@ -552,14 +547,10 @@ html[data-theme="light"] .c2 {
 .worktitle {
   margin-bottom: 25px;
 }
-.filterbar,
 .actions,
 .tabs {
   flex-wrap: wrap;
   gap: 9px;
-}
-.filterbar label {
-  min-width: 170px;
 }
 .bordered,
 .panel,
@@ -888,7 +879,9 @@ pre {
   }
 }
 
-/* 6-step Model Builder, Scorecard, Pipeline Inspector & Feedback */
+/* 6-step Model Builder,
+Scorecard,
+Pipeline Inspector & Feedback */
 .stepper {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
@@ -907,7 +900,10 @@ pre {
   color: var(--muted);
   font-size: 13px;
   font-weight: 500;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
 }
 .stepbtn:hover {
   background: var(--hover);
@@ -1038,94 +1034,6 @@ pre {
 .gradebox small {
   color: var(--muted);
 }
-.modebar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 10px 0 12px;
-}
-.modebar select {
-  background: var(--canvas);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 6px 10px;
-  font-size: 12px;
-}
-.pillbtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 11px;
-  border-radius: 7px;
-  border: 1px solid var(--border);
-  background: var(--canvas);
-  color: var(--muted);
-  font-size: 12px;
-}
-.pillbtn.active {
-  border-color: var(--mint);
-  background: var(--tint);
-  color: var(--mint);
-}
-.chiprow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 8px 0 12px;
-}
-.chip {
-  padding: 6px 11px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--canvas);
-  font-size: 12px;
-  color: var(--text);
-}
-.chip:hover {
-  border-color: var(--mint);
-}
-.minichat {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--canvas);
-  padding: 14px;
-  min-height: 210px;
-  max-height: 460px;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.miniturn {
-  display: flex;
-}
-.miniturn.user {
-  justify-content: flex-end;
-}
-.minibubble {
-  max-width: 88%;
-  padding: 10px 13px;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-.miniturn.user .minibubble {
-  background: var(--tint);
-  border-color: var(--mint);
-}
-.minicompose {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-}
-.minicompose input {
-  flex: 1;
-  background: var(--canvas);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 9px 12px;
-}
 .feedbackrow {
   display: flex;
   align-items: center;
@@ -1196,5 +1104,193 @@ pre {
   .buildergrid,
   .pipegrid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Header pickers ---------- */
+.headpick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid var(--soft);
+  border-radius: 8px;
+}
+.headpick small {
+  color: var(--dim);
+  font-size: 11px;
+}
+.headpick select.project-select {
+  display: inline-block;
+  width: auto;
+  max-width: 190px;
+  margin: 0;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+}
+nav > div + div {
+  margin-top: 14px;
+}
+
+/* ---------- Quick guide (help icon) ---------- */
+.helpwrap {
+  position: relative;
+}
+.helpbtn.fresh::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mint);
+  box-shadow: 0 0 0 0 var(--mint);
+  animation: helppulse 1.8s infinite;
+}
+.helpbtn {
+  position: relative;
+}
+@keyframes helppulse {
+  70% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+.guide {
+  position: absolute;
+  right: 0;
+  top: 40px;
+  z-index: 40;
+  width: min(380px, calc(100vw - 32px));
+  max-height: calc(100dvh - 90px);
+  overflow: auto;
+  padding: 14px 16px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow:
+    var(--shadow),
+    0 4px 18px #0003;
+  font-size: 13px;
+}
+.guide > p {
+  color: var(--muted);
+  margin: 6px 0 10px;
+}
+.guide ol,
+.guide ul {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+.guide li {
+  margin-bottom: 6px;
+}
+.guide ol li::marker {
+  color: var(--mint);
+  font-weight: 650;
+}
+.guide ul {
+  border-top: 1px solid var(--soft);
+  padding-top: 10px;
+  color: var(--muted);
+  list-style: "Tip: ";
+}
+
+/* ---------- Inline (i) tooltips ---------- */
+.tip {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+  color: var(--dim);
+  cursor: help;
+  font-weight: 400;
+}
+.tip:hover,
+.tip:focus-visible {
+  color: var(--mint);
+}
+.tip::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 280px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--canvas);
+  font-size: 12px;
+  line-height: 1.45;
+  letter-spacing: 0;
+  white-space: normal;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+  z-index: 50;
+}
+.tip:hover::after,
+.tip:focus-visible::after {
+  opacity: 1;
+}
+
+/* ---------- Screen helpers ---------- */
+.nextstep {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--mint);
+  border-radius: 10px;
+  background: var(--tint);
+}
+.emptystate {
+  text-align: center;
+  padding: 36px 20px;
+}
+.emptystate .primary {
+  display: inline-flex;
+}
+.formgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0 14px;
+}
+.okfbox,
+.panel details {
+  margin: 12px 0;
+}
+.panel summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.textlink.inline {
+  display: inline;
+  padding: 0;
+  text-decoration: underline;
+  color: var(--mint);
+}
+.strong {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.pageimg {
+  max-width: 100%;
+  border-radius: 6px;
+  margin-top: 8px;
+}
+@media (max-width: 900px) {
+  .headpick small {
+    display: none;
+  }
+  .headpick select.project-select {
+    max-width: 120px;
   }
 }

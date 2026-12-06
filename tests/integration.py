@@ -393,7 +393,8 @@ def main():
                 page.get_by_text("Execution trace").wait_for()
                 for name in [
                     "Knowledge",
-                    "Model studio",
+                    "Model Builder",
+                    "Rules & review",
                     "Evaluations",
                     "Deployments",
                     "Operations",

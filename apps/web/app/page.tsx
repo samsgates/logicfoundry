@@ -27,7 +27,6 @@ import {
   Check,
   FileText,
   Terminal,
-  ChevronRight,
   LoaderCircle,
   Sparkles,
   ThumbsUp,
@@ -37,15 +36,31 @@ import { api, json, root, Row, Space } from "./client";
 import Workbench from "./workbench";
 import Builder from "./builder";
 import { retrieveEvidence } from "./sdk";
-const nav = [
-  ["Playground", MessageSquare],
-  ["Model Builder", Sparkles],
-  ["Knowledge", BookOpen],
-  ["Model studio", Boxes],
-  ["Evaluations", FlaskConical],
-  ["Deployments", GitBranch],
-  ["Operations", Activity],
+import { HelpButton } from "./guide";
+const navGroups = [
+  { label: "Use", items: [["Playground", MessageSquare]] },
+  {
+    label: "Build",
+    items: [
+      ["Model Builder", Sparkles],
+      ["Knowledge", BookOpen],
+      ["Rules & review", Boxes],
+      ["Evaluations", FlaskConical],
+    ],
+  },
+  {
+    label: "Ship",
+    items: [
+      ["Deployments", GitBranch],
+      ["Operations", Activity],
+    ],
+  },
 ] as const;
+const STYLE_HINTS: Record<string, string> = {
+  concise: "be concise",
+  detailed: "be detailed",
+  bullets: "use bullet points",
+};
 const cards = [
   {
     title: "Look up a policy",
@@ -107,7 +122,9 @@ export default function Home() {
   const [customPrompts, CP] = useState<string[]>([]),
     [jsonOut, JO] = useState(false),
     [thinkMode, TM] = useState<"auto" | "fast" | "deep" | "off">("auto"),
-    [thinkStatus, TS] = useState<Row | null>(null);
+    [thinkStatus, TS] = useState<Row | null>(null),
+    [chatStyle, CS] = useState("normal"),
+    [builderStep, BS] = useState(1);
   useEffect(() => {
     if (user)
       json(root + "/thinking/status")
@@ -120,6 +137,7 @@ export default function Home() {
         .then((v) => CP(v.prompts || []))
         .catch(() => CP([]));
   }, [alias, user]);
+  const projectModels = space.models.filter((m) => m.project === project);
   const bottom = useRef<HTMLDivElement>(null),
     box = useRef<HTMLTextAreaElement>(null);
   async function refresh() {
@@ -211,6 +229,9 @@ export default function Home() {
         const payload: Row = {
           model: alias,
           messages: [
+            ...(STYLE_HINTS[chatStyle]
+              ? [{ role: "system", content: STYLE_HINTS[chatStyle] }]
+              : []),
             ...prior.map((x) => ({ role: x.role, content: x.text })),
             { role: "user", content: text },
           ],
@@ -271,10 +292,21 @@ export default function Home() {
         facts: t.proof?.facts || {},
         rating,
       });
-      T((prev) => prev.map((x, i) => (i === idx ? { ...x, rated: rating } : x)));
+      T((prev) =>
+        prev.map((x, i) => (i === idx ? { ...x, rated: rating } : x)),
+      );
     } catch (e) {
       E((e as Error).message);
     }
+  }
+  function go(name: string) {
+    P(name);
+    M(false);
+    E("");
+  }
+  function toBuilder(step: number) {
+    BS(step);
+    go("Model Builder");
   }
   function changeProject(id: string) {
     PR(id);
@@ -327,24 +359,25 @@ export default function Home() {
           <SquarePen size={16} />
           New chat
         </button>
-        <div className="navlabel">Workspace</div>
         <nav>
-          {nav.map(([name, Icon]) => (
-            <button
-              key={name}
-              className={page === name ? "nav active" : "nav"}
-              onClick={() => {
-                P(name);
-                M(false);
-                E("");
-              }}
-            >
-              <Icon size={17} />
-              {name}
-              {name === "Knowledge" && (
-                <ChevronRight className="navend" size={13} />
-              )}
-            </button>
+          {navGroups.map((g) => (
+            <div key={g.label}>
+              <div className="navlabel">{g.label}</div>
+              {g.items.map(([name, Icon]) => (
+                <button
+                  key={name}
+                  className={page === name ? "nav active" : "nav"}
+                  aria-current={page === name ? "page" : undefined}
+                  onClick={() => {
+                    if (name === "Model Builder") BS(mid ? 2 : 1);
+                    go(name);
+                  }}
+                >
+                  <Icon size={17} />
+                  {name}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
         {history.length > 0 && (
@@ -442,18 +475,40 @@ export default function Home() {
             <b>{page}</b>
           </div>
           <div className="headtools">
-            <select
-              className="project-select"
-              aria-label="Project"
-              value={project}
-              onChange={(e) => changeProject(e.target.value)}
-            >
-              {space.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <label className="headpick" title="Project">
+              <small>Project</small>
+              <select
+                className="project-select"
+                aria-label="Project"
+                value={project}
+                onChange={(e) => changeProject(e.target.value)}
+              >
+                {space.projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {page !== "Playground" && page !== "Operations" && (
+              <label className="headpick" title="Model">
+                <small>Model</small>
+                <select
+                  className="project-select"
+                  aria-label="Model"
+                  value={mid}
+                  onChange={(e) => MI(e.target.value)}
+                >
+                  {!projectModels.length && <option value="">No models</option>}
+                  {projectModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <HelpButton page={page} />
             <button
               className="icon"
               aria-label="Toggle theme"
@@ -466,6 +521,7 @@ export default function Home() {
               <button
                 className={"outline inspect " + (inspector ? "on" : "")}
                 onClick={() => IN(!inspector)}
+                title="Show the evidence and rules behind the latest answer"
               >
                 <SlidersHorizontal size={14} />
                 Inspect
@@ -517,7 +573,9 @@ export default function Home() {
                     <span
                       className="dot"
                       style={{
-                        background: thinkStatus.live ? "var(--mint)" : "var(--dim)",
+                        background: thinkStatus.live
+                          ? "var(--mint)"
+                          : "var(--dim)",
                       }}
                     />
                     {thinkStatus.live
@@ -539,13 +597,11 @@ export default function Home() {
                       {(alias.startsWith("equipment-intake")
                         ? cards
                         : !alias.startsWith("equipment-loans")
-                          ? customPrompts
-                              .slice(0, 3)
-                              .map((text) => ({
-                                title: "Ask the model",
-                                text,
-                                icon: MessageSquare,
-                              }))
+                          ? customPrompts.slice(0, 3).map((text) => ({
+                              title: "Ask the model",
+                              text,
+                              icon: MessageSquare,
+                            }))
                           : [
                               {
                                 title: "Explore this model",
@@ -608,7 +664,8 @@ export default function Home() {
                                 <>
                                   <button
                                     className={
-                                      "iconbtn " + (t.rated === "up" ? "on" : "")
+                                      "iconbtn " +
+                                      (t.rated === "up" ? "on" : "")
                                     }
                                     aria-label="Helpful answer"
                                     title="Save as good test case"
@@ -657,26 +714,16 @@ export default function Home() {
                   <div className="composetools">
                     <div className="row" style={{ gap: 6 }}>
                       <button
-                        className="plain"
-                        onClick={() => P("Model Builder")}
-                      >
-                        <Sparkles size={14} />
-                        Builder
-                      </button>
-                      <button className="plain" onClick={() => P("Knowledge")}>
-                        <BookOpen size={14} />
-                        Knowledge
-                      </button>
-                      <button
                         className={"plain " + (jsonOut ? "on" : "")}
                         onClick={() => JO(!jsonOut)}
-                        title="Toggle structured JSON output"
+                        title="Switch between a text answer and structured JSON output"
                       >
                         <Braces size={14} />
                         {jsonOut ? "JSON" : "Text"}
                       </button>
                       <select
                         aria-label="Thinking mode"
+                        title="Auto: system decides. Fast/Deep: SLM reasoning depth. LKM only: no SLM."
                         className="plain"
                         style={{ padding: "4px 6px" }}
                         value={thinkMode}
@@ -687,7 +734,19 @@ export default function Home() {
                         <option value="auto">Think: Auto</option>
                         <option value="fast">Think: Fast</option>
                         <option value="deep">Think: Deep</option>
-                        <option value="off">LKM Only</option>
+                        <option value="off">LKM only</option>
+                      </select>
+                      <select
+                        aria-label="Answer style"
+                        className="plain"
+                        style={{ padding: "4px 6px" }}
+                        value={chatStyle}
+                        onChange={(e) => CS(e.target.value)}
+                      >
+                        <option value="normal">Style: Normal</option>
+                        <option value="concise">Style: Concise</option>
+                        <option value="detailed">Style: Detailed</option>
+                        <option value="bullets">Style: Bullets</option>
                       </select>
                     </div>
                     <button
@@ -712,7 +771,7 @@ export default function Home() {
             {inspector && (
               <aside className="inspector">
                 <div className="row">
-                  <strong>Inspector</strong>
+                  <strong>Evidence inspector</strong>
                   <button
                     className="icon"
                     aria-label="Close inspector"
@@ -727,7 +786,7 @@ export default function Home() {
                       <div className="pipegrid single">
                         {proof.result.pipeline.nlu && (
                           <div className="pipecard">
-                            <b>NLU</b>
+                            <b>Understanding (NLU)</b>
                             <small>
                               Act:{" "}
                               <code>
@@ -747,11 +806,23 @@ export default function Home() {
                                 ? ` → ${proof.result.pipeline.nlu.goal}`
                                 : ""}
                             </small>
+                            {proof.result.pipeline.nlu.new_slots &&
+                              Object.keys(proof.result.pipeline.nlu.new_slots)
+                                .length > 0 && (
+                                <small>
+                                  Slots:{" "}
+                                  <code>
+                                    {JSON.stringify(
+                                      proof.result.pipeline.nlu.new_slots,
+                                    )}
+                                  </code>
+                                </small>
+                              )}
                           </div>
                         )}
                         {proof.result.pipeline.retrieval?.candidates && (
                           <div className="pipecard">
-                            <b>Hybrid RAG + Rerank</b>
+                            <b>Retrieved evidence</b>
                             {proof.result.pipeline.retrieval.candidates
                               .slice(0, 3)
                               .map((c: Row) => (
@@ -763,7 +834,7 @@ export default function Home() {
                         )}
                         {proof.result.pipeline.composition && (
                           <div className="pipecard">
-                            <b>Composer</b>
+                            <b>Answer composer</b>
                             <small>
                               Frame:{" "}
                               <code>
@@ -774,6 +845,11 @@ export default function Home() {
                                 {proof.result.pipeline.composition.style}
                               </code>
                             </small>
+                            {(
+                              proof.result.pipeline.composition.reasons || []
+                            ).map((r: string, ri: number) => (
+                              <small key={ri}>{r}</small>
+                            ))}
                           </div>
                         )}
                         {proof.result.pipeline.thinking && (
@@ -793,13 +869,12 @@ export default function Home() {
                                       " → ",
                                     )
                                   : proof.result.pipeline.thinking
-                                        .skipped_reason || "deterministic"}
+                                      .skipped_reason || "deterministic"}
                               </code>
                             </small>
                             {proof.result.pipeline.thinking.slm_ms > 0 && (
                               <small>
-                                CPU:{" "}
-                                {proof.result.pipeline.thinking.slm_ms} ms
+                                CPU: {proof.result.pipeline.thinking.slm_ms} ms
                                 {proof.result.pipeline.thinking.tokens_per_sec
                                   ? ` (${proof.result.pipeline.thinking.tokens_per_sec} tok/s)`
                                   : ""}
@@ -838,13 +913,20 @@ export default function Home() {
                     {!!proof.result?.conditional_outcomes?.length && (
                       <div className="pipecard">
                         <b>What would change the decision?</b>
-                        {proof.result.conditional_outcomes.map((option: Row) => (
-                          <small key={JSON.stringify([option.field, option.value])}>
-                            If {option.field.replaceAll("_", " ")} = {JSON.stringify(option.value)},{" "}
-                            {Object.entries(option.output).map(([k, v]) => k + " = " + String(v)).join(", ")}
-                            {" [" + option.citations.join(", ") + "]"}
-                          </small>
-                        ))}
+                        {proof.result.conditional_outcomes.map(
+                          (option: Row) => (
+                            <small
+                              key={JSON.stringify([option.field, option.value])}
+                            >
+                              If {option.field.replaceAll("_", " ")} ={" "}
+                              {JSON.stringify(option.value)},{" "}
+                              {Object.entries(option.output)
+                                .map(([k, v]) => k + " = " + String(v))
+                                .join(", ")}
+                              {" [" + option.citations.join(", ") + "]"}
+                            </small>
+                          ),
+                        )}
                       </div>
                     )}
                     <p className="meta">Execution trace</p>
@@ -860,7 +942,9 @@ export default function Home() {
           </div>
         ) : page === "Model Builder" ? (
           <Builder
-            {...{ space, user, project, mid, refresh }}
+            {...{ space, user, project, mid, refresh, go }}
+            step={builderStep}
+            setStep={BS}
             setMid={MI}
             setProject={PR}
             setAlias={A}
@@ -872,9 +956,7 @@ export default function Home() {
         ) : (
           <Workbench
             key={page + mid + project + user.actor}
-            {...{ page, space, user, project, mid, refresh }}
-            setMid={MI}
-            setProject={changeProject}
+            {...{ page, space, user, project, mid, refresh, go, toBuilder }}
           />
         )}
       </div>
