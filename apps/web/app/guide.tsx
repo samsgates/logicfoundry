@@ -47,17 +47,19 @@ export const GUIDES: Record<string, Guide> = {
   },
   Knowledge: {
     summary:
-      "The single place to add, inspect and correct the documents your model learns from.",
+      "The single place to add, import, correct and remove what your model learns from.",
     steps: [
       "Drop documents (PDF, DOC, DOCX, Markdown, TXT) or training datasets (JSONL, CSV, TSV, JSON) on the upload area.",
-      "Click a source to see its extracted evidence blocks and its OKF (Open Knowledge Format) document.",
-      "Fix any extraction mistakes in the OKF editor and save; the source is re-verified.",
-      "When your sources are ready, continue to Compile in the Model Builder.",
+      "Or import a dataset from Hugging Face (dataset id or URL) or any HTTPS link to a dataset file.",
+      "Click a source to see its evidence blocks. For datasets, check the detected structure: which column is the question, the answer and the category. Correct it and apply.",
+      "Remove a source you no longer want, or upload a newer version of a file to replace the old one.",
+      "Click “Recompile and build” to publish the updated model to its preview alias.",
     ],
     tips: [
-      "“% anchored” is how much of the OKF text is quoted verbatim from the original document. Higher is safer.",
+      "Structure detection is done in Python. DeepSeek, when configured, only suggests column roles and never writes knowledge.",
       "Datasets show how many records became sections, how many paraphrases were merged, and any questions with conflicting answers.",
-      "“Apply candidates” adds this source's rule candidates straight into the rule draft for manual editing.",
+      "Removing a source does not change deployed builds until you rebuild and deploy.",
+      "“% anchored” is how much of the OKF text is quoted verbatim from the original document. Higher is safer.",
     ],
   },
   "Rules & review": {

@@ -1004,6 +1004,44 @@
         "summary": "Evaluated"
       }
     },
+    "/lkm/v1/imports/huggingface": {
+      "get": {
+        "description": "List a Hugging Face dataset's importable files and splits.",
+        "operationId": "inspect_huggingface_lkm_v1_imports_huggingface_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "title": "Dataset",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspect Huggingface"
+      }
+    },
     "/lkm/v1/jobs/{jid}": {
       "get": {
         "operationId": "job_lkm_v1_jobs__jid__get",
@@ -1564,6 +1602,56 @@
         "summary": "Import Bundle"
       }
     },
+    "/lkm/v1/models/{mid}/imports": {
+      "post": {
+        "description": "Import a dataset from Hugging Face or a direct HTTPS link in the background.",
+        "operationId": "import_dataset_lkm_v1_models__mid__imports_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mid",
+            "required": true,
+            "schema": {
+              "title": "Mid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "B",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Dataset"
+      }
+    },
     "/lkm/v1/models/{mid}/quick-build": {
       "post": {
         "description": "Step 4: One-click build for Simple mode \u2014 auto-approves, trains CPU NLU/Reranker, packs .lkm v2 & publishes :preview.",
@@ -2086,6 +2174,42 @@
       }
     },
     "/lkm/v1/sources/{sid}": {
+      "delete": {
+        "description": "Remove a knowledge source from its model's draft. Recompile and rebuild to ship it.",
+        "operationId": "remove_source_lkm_v1_sources__sid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Source"
+      },
       "patch": {
         "operationId": "permissions_lkm_v1_sources__sid__patch",
         "parameters": [
@@ -2375,6 +2499,130 @@
           }
         },
         "summary": "Original"
+      }
+    },
+    "/lkm/v1/sources/{sid}/structure": {
+      "get": {
+        "description": "How the dataset was understood: columns, samples and the column mapping in use.",
+        "operationId": "source_structure_lkm_v1_sources__sid__structure_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Source Structure"
+      },
+      "put": {
+        "description": "Confirm or correct the column mapping, then convert the dataset again.",
+        "operationId": "set_structure_lkm_v1_sources__sid__structure_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "B",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Structure"
+      }
+    },
+    "/lkm/v1/sources/{sid}/structure/suggest": {
+      "post": {
+        "description": "Ask DeepSeek which columns are the question, answer, category\u2026 (not saved).",
+        "operationId": "suggest_structure_lkm_v1_sources__sid__structure_suggest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suggest Structure"
       }
     },
     "/lkm/v1/thinking/start": {

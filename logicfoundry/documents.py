@@ -16,7 +16,7 @@ def block(i, text, loc):
     }
 
 
-def extract(name, data):
+def extract(name, data, mapping=None):
     ext = Path(name).suffix.lower()
     from .datasets import extract_dataset, is_dataset, max_upload_bytes
 
@@ -24,7 +24,7 @@ def extract(name, data):
     if len(data) > limit:
         raise Invalid(f"{limit // 1024**2} MiB limit exceeded")
     if is_dataset(name):
-        return extract_dataset(name, data)
+        return extract_dataset(name, data, mapping)
     out = []
     if ext in (".txt", ".md"):
         if b"\0" in data:

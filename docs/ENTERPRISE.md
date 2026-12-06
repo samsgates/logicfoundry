@@ -32,6 +32,32 @@ Size limits are `LF_MAX_DATASET_MB` (default 200) and `LF_MAX_DOCUMENT_MB` (defa
 
 Benchmark the path on your hardware with `LF_DATA=$(mktemp -d) python -m scripts.dataset_benchmark --pairs 20000`.
 
+### Import instead of upload
+
+On the Knowledge screen, **Import a dataset** pulls a dataset straight from Hugging Face (`owner/name` or its URL) or from any HTTPS link to a `.jsonl`, `.json`, `.csv` or `.tsv` file. **Look up** lists the dataset's files and its viewer splits. Pick a file, or pick a split and a row limit, which is fetched through the Hugging Face dataset viewer 100 rows at a time.
+
+The download runs in the background worker and becomes an ordinary source that records its origin. The worker only follows `https://` links, refuses private, loopback and cloud-metadata addresses (checked again on every redirect) and enforces `LF_MAX_DATASET_MB`. Set `LF_DATASET_HOSTS` to restrict imports to an allow-list of hosts. `HF_TOKEN` is used for gated or private datasets and is only ever sent to huggingface.co.
+
+API: `GET /lkm/v1/imports/huggingface?dataset=owner/name`, then `POST /lkm/v1/models/{id}/imports` with `{"provider": "huggingface", "dataset": "...", "file": "..."}` or `{"provider": "huggingface", "dataset": "...", "config": "...", "split": "...", "max_rows": 20000}` or `{"provider": "url", "url": "https://..."}`. It returns an `import` job whose result names the new source and its conversion job.
+
+### Structure first, then a deterministic conversion
+
+Before converting, Python profiles the first 500 records: each column's type, fill rate, length, uniqueness and how often it ends in a question mark. From that it picks a **column mapping**:
+
+- the question column or columns, the answer, optional context and category (`qa`);
+- or the column holding conversation turns (`chat`);
+- or, for catalogues and price lists, the column that names each row (`table`).
+
+Known column names give 95% confidence. Unfamiliar names ("Ticket subject", "Agent reply") are mapped from the statistics with lower confidence. When confidence is below 70% and `DEEPSEEK_API_KEY` is set, DeepSeek is asked to choose the column roles. It sees the column profile and three truncated sample rows. Its answer must name real columns or it is discarded. **It never writes, summarises or rephrases knowledge**: the conversion itself always copies the data verbatim in Python.
+
+The source panel shows the profile and mapping. A person can change the roles and click **Apply mapping and convert**, ask DeepSeek for a suggestion to review, or reset to automatic detection. API: `GET`/`PUT /lkm/v1/sources/{id}/structure` and `POST /lkm/v1/sources/{id}/structure/suggest`.
+
+### Edit an existing model's knowledge
+
+- **Remove** a source (`DELETE /lkm/v1/sources/{id}`): its sections, and every rule, goal, issue and example that cites them, leave the draft. The approval is cleared. The source record is kept for audit, and deployed builds keep working until you rebuild and deploy.
+- **Replace** a file by uploading a new version with the same name. Once the new version is ready, recompiling drops the old version's sections (`sources_replaced` in the compile report).
+- **Recompile and build** on the Knowledge screen compiles every current source, builds, and publishes the result to the model's preview alias in one step.
+
 ## 2. Pick a domain profile
 
 Each model has a `domain`: `general`, `medical`, `banking`, `ecommerce`, `insurance` or `telecom`. Set it when creating the model (`POST /lkm/v1/quick-models` with `"domain": "banking"`) or later (`PATCH /lkm/v1/models/{id}/settings`). `GET /lkm/v1/domains` lists the profiles and what each one does.
