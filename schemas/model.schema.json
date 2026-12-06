@@ -244,6 +244,20 @@
       },
       "title": "Examples",
       "type": "array"
+    },
+    "domain": {
+      "default": "general",
+      "description": "Enterprise domain profile: terminology aliases, PII redaction, escalation triggers, answer threshold and disclaimer.",
+      "enum": [
+        "general",
+        "medical",
+        "banking",
+        "ecommerce",
+        "insurance",
+        "telecom"
+      ],
+      "title": "Domain",
+      "type": "string"
     }
   },
   "required": [

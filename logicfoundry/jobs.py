@@ -20,6 +20,9 @@ from .okf import (
 )
 from .rank import build_tfidf_index, train_reranker
 from .teacher import compile_knowledge
+from .datasets import compile_dataset, dataset_candidates, is_dataset
+
+DATASET_RAW_KEEP = 5000
 
 
 def enqueue(t, kind, inputs, actor):
@@ -115,6 +118,35 @@ def evaluate_scorecard(model, db, extras):
     recall_at_5 = round(recall5_hits / len(ret_cases), 4) if ret_cases else 1.0
     mrr = round(rr_sum / len(ret_cases), 4) if ret_cases else 1.0
 
+    # 2b. Unseen-paraphrase recall: questions held out of the index at compile
+    # time (dataset sources). This is the closest analogue to the validation
+    # accuracy a fine-tuning run reports, and is not part of the overall score
+    # weights so existing grades stay comparable.
+    unseen = [
+        (q, b["id"])
+        for b in model.get("blocks") or []
+        for q in (b.get("heldout_questions") or [])
+    ][:200]
+    unseen_top1 = 0
+    unseen_top5 = 0
+    for q, exp in unseen:
+        hits = retrieve(
+            model,
+            db,
+            q,
+            visible,
+            k=5,
+            tfidf_index=tfidf,
+            reranker=reranker,
+            graph=graph,
+            questions_by_block=qmap,
+        )
+        ids = [h["id"] for h in hits]
+        if ids and ids[0] == exp:
+            unseen_top1 += 1
+        if exp in ids:
+            unseen_top5 += 1
+
     # 3. Groundedness (all blocks carry evidence locators & rules carry citations)
     blocks = model.get("blocks") or []
     anchored = sum(1 for b in blocks if b.get("anchored", True) and b.get("locator"))
@@ -153,6 +185,9 @@ def evaluate_scorecard(model, db, extras):
         "functional_accuracy": func_acc,
         "functional_passed": func_report["passed"],
         "functional_total": func_report["total"],
+        "unseen_question_total": len(unseen),
+        "unseen_top1_accuracy": round(unseen_top1 / len(unseen), 4) if unseen else None,
+        "unseen_recall_at_5": round(unseen_top5 / len(unseen), 4) if unseen else None,
     }
 
 
@@ -173,6 +208,8 @@ def process(t, j):
                     "LC_ALL",
                     "LD_LIBRARY_PATH",
                     "TESSDATA_PREFIX",
+                    "LF_MAX_DATASET_MB",
+                    "LF_MAX_DOCUMENT_MB",
                 )
                 if k0 in os.environ
             }
@@ -210,7 +247,33 @@ def process(t, j):
         blocks = raw_blocks
         data = candidates(raw_blocks)
 
-        if already_okf and not force_okf:
+        if is_dataset(s["name"]):
+            # Training datasets compile straight into cited FAQ/fact sections. No LLM
+            # is involved, so neither DEEPSEEK_API_KEY nor force_okf changes the path.
+            compiled = compile_dataset(s["name"], raw_blocks)
+            prefix = s["id"] + "-"
+            for b in compiled["blocks"]:
+                b.update(id=prefix + b["id"], source=s["id"])
+            issues = [
+                {
+                    **iss,
+                    "block": prefix + iss["block"] if iss.get("block") else None,
+                    "blocks": [prefix + x for x in iss.get("blocks") or []],
+                }
+                for iss in compiled["issues"]
+            ]
+            blocks = compiled["blocks"]
+            okf_markdown = compiled["okf_markdown"]
+            okf_json = compiled["okf_json"]
+            okf_meta = compiled["meta"]
+            verification = compiled["verification"]
+            data = dataset_candidates(blocks, issues)
+            okf_provider = "local:dataset"
+            if len(raw_blocks) > DATASET_RAW_KEEP:
+                # Each section already carries row-level provenance; storing every raw
+                # record a second time would double the source record for large files.
+                raw_blocks = []
+        elif already_okf and not force_okf:
             okf_markdown = raw_bytes.decode("utf-8-sig")
             okf_meta, okf_blocks = parse_okf(okf_markdown, source_name=s["name"])
             okf_blocks = anchor_blocks(okf_blocks, raw_blocks)
@@ -275,6 +338,12 @@ def process(t, j):
         }
     if k == "build":
         snapshot = a["snapshot"]
+        if snapshot.get("domain"):
+            from .domains import merged_aliases
+
+            # Ship domain terminology inside the signed artifact so exported
+            # .lkm files behave the same when served standalone.
+            snapshot = {**snapshot, "aliases": merged_aliases(snapshot)}
         compiled = a.get("compiled") or compile_knowledge(
             snapshot,
             use_deepseek=False,

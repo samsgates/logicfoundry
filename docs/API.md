@@ -44,3 +44,6 @@ A request with tool_choice=none can return a question or an evidence request. It
 
 The detailed build lifecycle is upload → conversion job → apply candidates → edit draft with If-Match → approve exact revision → submit build → poll job → run evaluation → promote using expected_generation. Creating a build with an Idempotency-Key deduplicates retries of that snapshot. Deployments use optimistic alias generation. After a timeout fetch deployment history before attempting another promotion. A production sign-off requires an independently owned private evaluation, risk-sliced judgments, paired baseline results and explicit reviewer attestation.
 
+## Datasets and domain profiles
+
+POST /lkm/v1/models/{id}/sources also accepts .jsonl, .ndjson, .json, .csv and .tsv training datasets (up to LF_MAX_DATASET_MB, default 200). The source's verification.dataset object reports records, sections, merged paraphrases, duplicates, conflicts and held-out questions. Builds report unseen_top1_accuracy and unseen_recall_at_5 in the scorecard. GET /lkm/v1/domains lists the domain profiles. Set one with "domain" on POST /lkm/v1/quick-models or PATCH /lkm/v1/models/{id}/settings; an unknown value returns 422. An escalated chat turn returns status answered with goal escalation and output.escalation naming the trigger. See [ENTERPRISE.md](ENTERPRISE.md).

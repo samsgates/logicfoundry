@@ -41,6 +41,10 @@ LogicFoundry pairs its deterministic Logical Knowledge Model (verified OKF v2, t
 
 The developer profile uses SQLite and local content-addressed blobs. The Compose profile uses PostgreSQL, MinIO, separate control and runtime services, an asynchronous worker, and a durable fixture connector. Both use the same compiler, evaluator and public interfaces. The Node frontend on port 3000 proxies same-origin API calls. The local Python API on port 8090 also serves interactive OpenAPI documentation at /docs.
 
+## Turn a training dataset into an LKM
+
+Instead of fine-tuning a model on a domain dataset, upload the dataset itself. Question/answer, instruction (Alpaca), prompt/completion, OpenAI chat and ShareGPT records in `.jsonl`, `.json`, `.csv` or `.tsv` compile into cited knowledge sections without training. Paraphrases with the same answer are merged, conflicting answers are flagged for review, and a held-out slice of paraphrases measures accuracy on unseen questions. Pick a domain profile (medical, banking, ecommerce, insurance, telecom) for terminology, PII redaction, escalation hand-offs and disclaimers. Try it with `fixtures/banking-faq.jsonl`. See [Enterprise domains](docs/ENTERPRISE.md).
+
 ## Build a model from a document
 
 1. In **Model studio → Projects**, enter a name and create a model in the active project. You can also create a separate project.

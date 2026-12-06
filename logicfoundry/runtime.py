@@ -10,6 +10,7 @@ from .access import (
     principal as authorized_principal,
     scope,
     visible,
+    visible_sources,
     object_for,
     itemlist,
     permit,
@@ -17,6 +18,15 @@ from .access import (
 from .engine import active_evidence, evaluate, parse_query, result
 from .artifact import unpack, unpack_bundle, retrieve
 from .connectors import external
+from .domains import (
+    escalation_frame,
+    escalation_result,
+    get_profile,
+    merged_aliases,
+    redact_obj,
+    threshold_for,
+    with_disclaimer,
+)
 from .contracts import Evaluate, Retrieve, ChatRequest
 from .compose import (
     compose_decision,
@@ -90,6 +100,9 @@ def _ensure_v2_extras(model, extras):
 @lru_cache(maxsize=12)
 def load_bundle(t, d):
     model, idx, extras = unpack_bundle(readblob(t, d))
+    if model.get("domain"):
+        # Domain terminology sits under the model's own aliases (model wins).
+        model["aliases"] = merged_aliases(model)
     return model, idx, _ensure_v2_extras(model, extras)
 
 
@@ -104,10 +117,9 @@ def resolve_bundle(p, name, pinned=None):
     if get(p["tenant"], "revoked", d, True):
         fail(409, "Model withdrawn")
     m, index, extras = load_bundle(p["tenant"], d)
+    seen = visible_sources(p, alias["model"], m["blocks"])
     allowed = {
-        b["id"]
-        for b in m["blocks"]
-        if not b.get("source") or visible(p, alias["model"], b["source"])
+        b["id"] for b in m["blocks"] if not b.get("source") or seen[b["source"]]
     }
     return alias, d, m, index, allowed, extras
 
@@ -117,7 +129,29 @@ def resolve(p, name, pinned=None):
     return alias, d, m, index, allowed
 
 
+def _persistable(t, d, res, facts):
+    """Redact user-supplied personal data before a proof is written to storage.
+
+    Evidence passages and rule outputs are kept verbatim; only the parts that echo
+    the caller's own text (NLU telemetry and case facts) are redacted, following
+    the model's domain profile.
+    """
+    try:
+        model = load_bundle(t, d)[0]
+    except Exception:
+        return res, facts
+    prof = get_profile(model.get("domain"))
+    if not prof.redact:
+        return res, facts
+    stored = dict(res)
+    pipeline = stored.get("pipeline")
+    if isinstance(pipeline, dict) and "nlu" in pipeline:
+        stored["pipeline"] = {**pipeline, "nlu": redact_obj(pipeline["nlu"], prof.redact)}
+    return stored, redact_obj(facts, prof.redact)
+
+
 def saveproof(p, a, d, res, facts):
+    stored, stored_facts = _persistable(p["tenant"], d, res, facts)
     trace = put(
         p["tenant"],
         "proofs",
@@ -126,8 +160,8 @@ def saveproof(p, a, d, res, facts):
             "project": a["project"],
             "alias": a["id"],
             "digest": d,
-            "result": res,
-            "facts": facts,
+            "result": stored,
+            "facts": stored_facts,
         },
     )
     return {**res, "trace_id": trace["id"]}
@@ -633,6 +667,10 @@ def chat(req: Request, b: ChatRequest):
         if last["role"] != "user" or not isinstance(last.get("content"), str):
             fail(400, "Expected user text or matching tool result")
         q = last["content"][:12000]
+        profile = get_profile(m.get("domain"))
+        # The small language model only ever sees redacted user text.
+        slm_q = profile.redact_text(q)
+        escalation = profile.check_escalation(q)
 
         visible_cases = [
             c
@@ -651,10 +689,10 @@ def chat(req: Request, b: ChatRequest):
         # Stage 1 SLM assist (only fires when CPU NLU is ambiguous/uncertain)
         nlu_info, nlu_slm_meta = hybrid_nlu_assist(
             m,
-            q,
+            slm_q,
             nlu_info,
             state=state,
-            effort=effective_thinking,
+            effort="off" if escalation else effective_thinking,
         )
         if nlu_slm_meta.get("used"):
             thinking_telemetry["stages"].append("nlu")
@@ -749,6 +787,17 @@ def chat(req: Request, b: ChatRequest):
                 )
             ans = saveproof(p, a, d, ans, facts)
             composed_frame = compose_decision(ans, facts=facts, style=style)
+        elif escalation:
+            # Reviewed hand-off message: no retrieval, no SLM, no automated decision.
+            composed_frame = escalation_frame(escalation)
+            ans = escalation_result(escalation, profile)
+            ans["pipeline"] = {
+                "nlu": nlu_info,
+                "composition": {"frame": "escalation", "style": style},
+                "domain": {"profile": profile.id, "escalation": escalation.name},
+            }
+            goal = None
+            ans = saveproof(p, a, d, ans, facts)
         elif ambiguous_cases:
             ans = result(
                 "clarify",
@@ -803,8 +852,9 @@ def chat(req: Request, b: ChatRequest):
                     thinking_telemetry["slm_ms"] + float(rag_slm_meta.get("elapsed_ms", 0.0)), 1
                 )
                 thinking_telemetry["rag_expand"] = rag_slm_meta
-            answer_threshold = float(
-                reranker.get("threshold", DEFAULT_ANSWERABILITY_THRESHOLD)
+            answer_threshold = threshold_for(
+                profile,
+                float(reranker.get("threshold", DEFAULT_ANSWERABILITY_THRESHOLD)),
             )
             top_score = passages[0]["score"] if passages else 0.0
             top_feats = passages[0].get("features", {}) if passages else {}
@@ -831,7 +881,7 @@ def chat(req: Request, b: ChatRequest):
                 )
                 # Stage 3: Grounded Qwen3.5-0.8B synthesis + deterministic Fidelity Gate
                 composed_frame, synth_meta = hybrid_synthesize(
-                    q,
+                    slm_q,
                     composed_frame,
                     passages=chosen,
                     dialogue_act=dialogue_act,
@@ -963,7 +1013,7 @@ def chat(req: Request, b: ChatRequest):
                     if blk["id"] in set(ans.get("citations") or [])
                 ]
                 composed_frame, synth_meta = hybrid_synthesize(
-                    q,
+                    slm_q,
                     composed_frame,
                     passages=cited_blocks,
                     decision=ans.get("output") if isinstance(ans.get("output"), dict) else None,
@@ -1000,10 +1050,11 @@ def chat(req: Request, b: ChatRequest):
             }
             try:
                 saved_p = get(t, "proofs", ans["trace_id"])
+                stored_ans, _ = _persistable(t, d, ans, {})
                 put(
                     t,
                     "proofs",
-                    {**saved_p, "result": ans},
+                    {**saved_p, "result": stored_ans},
                     saved_p["id"],
                     saved_p["rev"],
                 )
@@ -1030,6 +1081,12 @@ def chat(req: Request, b: ChatRequest):
             else render(
                 ans, facts=facts, templates=extras.get("templates"), style=style
             )
+        )
+        rendered_content = with_disclaimer(
+            rendered_content,
+            get_profile(m.get("domain")),
+            ans.get("status"),
+            ans.get("goal"),
         )
 
     body = {

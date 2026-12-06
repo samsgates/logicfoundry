@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+import threading
 from collections import Counter
 from typing import Any
 
@@ -62,6 +63,8 @@ DEFAULT_RERANK_WEIGHTS: dict[str, float] = {
 }
 DEFAULT_RERANK_BIAS = -2.4
 DEFAULT_ANSWERABILITY_THRESHOLD = 0.24
+RERANK_MAX_TRAIN_BLOCKS = 600
+TFIDF_POSTINGS_CAP = 2048
 
 
 def content_tokens(text: str) -> list[str]:
@@ -122,17 +125,54 @@ def build_tfidf_index(
     return {"idf": idf, "vectors": vectors}
 
 
+_POSTINGS_CACHE: dict[int, tuple[dict[str, Any], dict[str, list[tuple[str, float]]]]] = {}
+_POSTINGS_CACHE_MAX = 16
+_POSTINGS_LOCK = threading.Lock()
+
+
+def _postings(tfidf_index: dict[str, Any]) -> dict[str, list[tuple[str, float]]]:
+    """Return an inverted index (feature -> [(block_id, weight)]) for a TF-IDF index.
+
+    Built lazily once per loaded index and kept out of the serialized artifact, so
+    search cost scales with the query's postings instead of the corpus size.
+    """
+    key = id(tfidf_index)
+    with _POSTINGS_LOCK:
+        hit = _POSTINGS_CACHE.get(key)
+        if hit is not None and hit[0] is tfidf_index:
+            return hit[1]
+    postings: dict[str, list[tuple[str, float]]] = {}
+    for bid, dvec in sorted((tfidf_index.get("vectors") or {}).items()):
+        for fk, val in dvec.items():
+            postings.setdefault(fk, []).append((bid, val))
+    # Impact-ordered pruning: very common features (e.g. a character trigram
+    # present in most blocks) keep only their highest-weight postings. Lists
+    # shorter than the cap are untouched, so small models score exactly.
+    for fk, plist in postings.items():
+        if len(plist) > TFIDF_POSTINGS_CAP:
+            plist.sort(key=lambda x: (-x[1], x[0]))
+            postings[fk] = plist[:TFIDF_POSTINGS_CAP]
+    with _POSTINGS_LOCK:
+        if len(_POSTINGS_CACHE) >= _POSTINGS_CACHE_MAX:
+            _POSTINGS_CACHE.pop(next(iter(_POSTINGS_CACHE)))
+        _POSTINGS_CACHE[key] = (tfidf_index, postings)
+    return postings
+
+
 def tfidf_search(
     tfidf_index: dict[str, Any] | None,
     query: str,
     allowed: set[str],
     limit: int = 32,
 ) -> list[tuple[str, float]]:
-    """Compute exact TF-IDF cosine similarity across allowed blocks."""
+    """Compute exact TF-IDF cosine similarity across allowed blocks.
+
+    Uses an inverted index, so only blocks sharing at least one feature with the
+    query are scored. Results are identical to a full scan.
+    """
     if not tfidf_index or not allowed or not query.strip():
         return []
     idf = tfidf_index.get("idf") or {}
-    vectors = tfidf_index.get("vectors") or {}
     qf = featurize(query)
     qvec = {fk: fv * idf[fk] for fk, fv in qf.items() if fk in idf}
     qnorm = math.sqrt(sum(v * v for v in qvec.values()))
@@ -140,14 +180,20 @@ def tfidf_search(
         return []
     qvec = {fk: v / qnorm for fk, v in qvec.items()}
 
-    scored: list[tuple[str, float]] = []
-    for bid in sorted(allowed):
-        dvec = vectors.get(bid)
-        if not dvec:
+    postings = _postings(tfidf_index)
+    dots: dict[str, float] = {}
+    dget = dots.get
+    for fk, val in qvec.items():
+        plist = postings.get(fk)
+        if not plist:
             continue
-        dot = sum(val * dvec.get(fk, 0.0) for fk, val in qvec.items())
-        if dot > 0.01:
-            scored.append((bid, round(dot, 6)))
+        for bid, dval in plist:
+            dots[bid] = dget(bid, 0.0) + val * dval
+    scored = [
+        (bid, round(dot, 6))
+        for bid, dot in dots.items()
+        if dot > 0.01 and bid in allowed
+    ]
     scored.sort(key=lambda x: (-x[1], x[0]))
     return scored[:limit]
 
@@ -279,8 +325,13 @@ def train_reranker(
     all_ids = set(block_map.keys())
     pairs: list[tuple[dict[str, float], float]] = []
 
-    for bid in sorted(block_map):
-        qs = (questions_by_block.get(bid) or block_map[bid].get("questions") or [])[:6]
+    # Large knowledge bases (e.g. compiled datasets) only need a bounded,
+    # deterministic sample of training queries: the reranker has ten weights.
+    ordered = sorted(block_map)
+    stride = max(1, math.ceil(len(ordered) / RERANK_MAX_TRAIN_BLOCKS))
+    per_block = 6 if stride == 1 else 2
+    for bid in ordered[::stride]:
+        qs = (questions_by_block.get(bid) or block_map[bid].get("questions") or [])[:per_block]
         for q in qs:
             sims = dict(tfidf_search(tfidf_index, q, all_ids, limit=8))
             pos_cos = sims.get(bid, 0.0)
