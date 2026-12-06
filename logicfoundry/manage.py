@@ -172,8 +172,14 @@ def seed():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("command", choices=["init", "seed", "key", "member", "schema", "serve"])
-    ap.add_argument("target", nargs="?", help="Path to .lkm file when using 'serve'")
+    ap.add_argument(
+        "command", choices=["init", "seed", "key", "member", "schema", "serve", "thinking"]
+    )
+    ap.add_argument(
+        "target",
+        nargs="?",
+        help="Path to .lkm file for 'serve', or action (setup|start|status|benchmark) for 'thinking'",
+    )
     ap.add_argument("--tenant", default="demo")
     ap.add_argument("--actor", default="local-developer")
     ap.add_argument("--role", default="developer")
@@ -187,6 +193,25 @@ def main():
     elif a.command == "seed":
         init()
         seed()
+    elif a.command == "thinking":
+        from .thinking import (
+            ENGINE,
+            ensure_gguf_model,
+            ensure_llama_server_binary,
+            start_thinking_server,
+        )
+
+        act = a.target or "status"
+        if act == "setup":
+            ensure_llama_server_binary(progress_cb=print)
+            ensure_gguf_model(progress_cb=print)
+            print(json.dumps(ENGINE.status(), indent=2))
+        elif act == "start":
+            print(json.dumps(start_thinking_server(auto_download=True, progress_cb=print), indent=2))
+        elif act == "benchmark":
+            print(json.dumps(ENGINE.benchmark(), indent=2))
+        else:
+            print(json.dumps(ENGINE.status(), indent=2))
     elif a.command == "serve":
         if not a.target:
             raise SystemExit("Usage: python -m logicfoundry.manage serve <model.lkm> [--port 8095]")

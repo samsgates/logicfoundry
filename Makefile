@@ -1,5 +1,5 @@
 PY=.venv/bin/python
-.PHONY: bootstrap migrate seed dev test e2e benchmark compose backup restore
+.PHONY: bootstrap migrate seed dev test e2e benchmark compose backup restore thinking-setup thinking-bench
 bootstrap:
 	python3 -m venv .venv
 	.venv/bin/pip install -r requirements.lock
@@ -24,3 +24,7 @@ backup:
 restore:
 	$(PY) -m scripts.backup restore $(FILE)
 
+thinking-setup:
+	$(PY) scripts/setup_thinking_model.py --start --benchmark
+thinking-bench:
+	$(PY) -m logicfoundry.manage thinking benchmark

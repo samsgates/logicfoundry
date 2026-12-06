@@ -95,6 +95,7 @@ export default function Builder({
   const [chatCid, setChatCid] = useState("");
   const [jsonMode, setJsonMode] = useState(false);
   const [chatStyle, setChatStyle] = useState("normal");
+  const [thinkMode, setThinkMode] = useState<"auto" | "fast" | "deep" | "off">("auto");
   const [prompts, setPrompts] = useState<string[]>([]);
   const [openTraceIdx, setOpenTraceIdx] = useState<number | null>(null);
 
@@ -306,6 +307,7 @@ export default function Builder({
           ...prior.map((t) => ({ role: t.role, content: t.text })),
           { role: "user", content: q },
         ],
+        thinking: thinkMode,
       };
       if (jsonMode) payload.response_format = { type: "json_object" };
 
@@ -974,6 +976,20 @@ export default function Builder({
                     <option value="detailed">Style: Detailed</option>
                     <option value="bullets">Style: Bullet points</option>
                   </select>
+                  <select
+                    aria-label="Thinking mode"
+                    value={thinkMode}
+                    onChange={(e) =>
+                      setThinkMode(
+                        e.target.value as "auto" | "fast" | "deep" | "off",
+                      )
+                    }
+                  >
+                    <option value="auto">SLM + LKM: Auto</option>
+                    <option value="fast">SLM + LKM: Fast</option>
+                    <option value="deep">SLM + LKM: Deep Think</option>
+                    <option value="off">LKM Only (No SLM)</option>
+                  </select>
                   <button
                     className="outline"
                     onClick={() => {
@@ -1105,6 +1121,37 @@ export default function Builder({
                                     (r: string, ri: number) => (
                                       <small key={ri}>{r}</small>
                                     ),
+                                  )}
+                                </div>
+                              )}
+                              {pipe.thinking && (
+                                <div className="pipecard">
+                                  <b>SLM · {pipe.thinking.model}</b>
+                                  <small>
+                                    Stages:{" "}
+                                    <code>
+                                      {pipe.thinking.stages?.length
+                                        ? pipe.thinking.stages.join(" → ")
+                                        : pipe.thinking.skipped_reason ||
+                                          "deterministic"}
+                                    </code>
+                                  </small>
+                                  {pipe.thinking.slm_ms > 0 && (
+                                    <small>
+                                      {pipe.thinking.slm_ms} ms
+                                      {pipe.thinking.tokens_per_sec
+                                        ? ` · ${pipe.thinking.tokens_per_sec} tok/s`
+                                        : ""}
+                                    </small>
+                                  )}
+                                  {pipe.thinking.fidelity_verified !==
+                                    undefined && (
+                                    <small>
+                                      Fidelity:{" "}
+                                      {pipe.thinking.fidelity_verified
+                                        ? "Verified ✓"
+                                        : "Fallback to LKM"}
+                                    </small>
                                   )}
                                 </div>
                               )}

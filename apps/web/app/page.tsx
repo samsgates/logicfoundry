@@ -105,7 +105,15 @@ export default function Home() {
     [roleBox, RB] = useState(false),
     [loading, L] = useState(true);
   const [customPrompts, CP] = useState<string[]>([]),
-    [jsonOut, JO] = useState(false);
+    [jsonOut, JO] = useState(false),
+    [thinkMode, TM] = useState<"auto" | "fast" | "deep" | "off">("auto"),
+    [thinkStatus, TS] = useState<Row | null>(null);
+  useEffect(() => {
+    if (user)
+      json(root + "/thinking/status")
+        .then((v) => TS(v))
+        .catch(() => TS(null));
+  }, [user, page]);
   useEffect(() => {
     if (alias && user)
       json(root + "/models/" + alias + "/capabilities")
@@ -206,6 +214,7 @@ export default function Home() {
             ...prior.map((x) => ({ role: x.role, content: x.text })),
             { role: "user", content: text },
           ],
+          thinking: thinkMode,
         };
         if (jsonOut) payload.response_format = { type: "json_object" };
         const r = await api(
@@ -495,6 +504,27 @@ export default function Home() {
                       </option>
                     ))}
                 </select>
+                {thinkStatus && (
+                  <span
+                    className="pill"
+                    style={{ marginLeft: "auto" }}
+                    title={
+                      thinkStatus.live
+                        ? `llama.cpp active at ${thinkStatus.url} (${thinkStatus.quant}, ${thinkStatus.threads} CPU threads)`
+                        : `SLM offline — run 'make thinking-setup' to enable ${thinkStatus.configured_model}`
+                    }
+                  >
+                    <span
+                      className="dot"
+                      style={{
+                        background: thinkStatus.live ? "var(--mint)" : "var(--dim)",
+                      }}
+                    />
+                    {thinkStatus.live
+                      ? `SLM + LKM · ${thinkStatus.configured_model}`
+                      : `LKM CPU (${thinkStatus.configured_model} offline)`}
+                  </span>
+                )}
               </div>
               <div className={"scroll " + (!turns.length ? "empty" : "")}>
                 {!turns.length ? (
@@ -535,7 +565,7 @@ export default function Home() {
                             ]
                       ).map((c, i) => (
                         <button
-                          key={c.title}
+                          key={`${c.title}-${i}`}
                           onClick={() =>
                             send(
                               c.text,
@@ -645,6 +675,20 @@ export default function Home() {
                         <Braces size={14} />
                         {jsonOut ? "JSON" : "Text"}
                       </button>
+                      <select
+                        aria-label="Thinking mode"
+                        className="plain"
+                        style={{ padding: "4px 6px" }}
+                        value={thinkMode}
+                        onChange={(e) =>
+                          TM(e.target.value as "auto" | "fast" | "deep" | "off")
+                        }
+                      >
+                        <option value="auto">Think: Auto</option>
+                        <option value="fast">Think: Fast</option>
+                        <option value="deep">Think: Deep</option>
+                        <option value="off">LKM Only</option>
+                      </select>
                     </div>
                     <button
                       className="send"
@@ -730,6 +774,63 @@ export default function Home() {
                                 {proof.result.pipeline.composition.style}
                               </code>
                             </small>
+                          </div>
+                        )}
+                        {proof.result.pipeline.thinking && (
+                          <div className="pipecard">
+                            <b>
+                              Thinking ({proof.result.pipeline.thinking.model})
+                            </b>
+                            <small>
+                              Mode:{" "}
+                              <code>
+                                {proof.result.pipeline.thinking.effort}
+                              </code>{" "}
+                              · Stages:{" "}
+                              <code>
+                                {proof.result.pipeline.thinking.stages?.length
+                                  ? proof.result.pipeline.thinking.stages.join(
+                                      " → ",
+                                    )
+                                  : proof.result.pipeline.thinking
+                                        .skipped_reason || "deterministic"}
+                              </code>
+                            </small>
+                            {proof.result.pipeline.thinking.slm_ms > 0 && (
+                              <small>
+                                CPU:{" "}
+                                {proof.result.pipeline.thinking.slm_ms} ms
+                                {proof.result.pipeline.thinking.tokens_per_sec
+                                  ? ` (${proof.result.pipeline.thinking.tokens_per_sec} tok/s)`
+                                  : ""}
+                                {proof.result.pipeline.thinking.cached
+                                  ? " · cached"
+                                  : ""}
+                              </small>
+                            )}
+                            {proof.result.pipeline.thinking
+                              .fidelity_verified !== undefined && (
+                              <small>
+                                Fidelity gate:{" "}
+                                {proof.result.pipeline.thinking
+                                  .fidelity_verified
+                                  ? "Verified ✓"
+                                  : "Fallback to LKM Composer"}
+                              </small>
+                            )}
+                            {proof.result.pipeline.thinking.thinking_trace && (
+                              <details style={{ marginTop: 4 }}>
+                                <summary style={{ cursor: "pointer" }}>
+                                  Reasoning trace
+                                </summary>
+                                <pre style={{ fontSize: 11, marginTop: 4 }}>
+                                  {
+                                    proof.result.pipeline.thinking
+                                      .thinking_trace
+                                  }
+                                </pre>
+                              </details>
+                            )}
                           </div>
                         )}
                       </div>

@@ -33,6 +33,14 @@ from .rank import (
     train_reranker,
 )
 from .teacher import compile_knowledge
+from .thinking import (
+    ENGINE as THINKING_ENGINE,
+    hybrid_nlu_assist,
+    hybrid_retrieve_with_expansion,
+    hybrid_synthesize,
+    thinking_mode,
+    thinking_model_name,
+)
 
 r = APIRouter()
 
@@ -384,6 +392,11 @@ def capabilities(name: str, req: Request):
         "response_formats": ["text", "json_object", "json_schema"],
         "tool_choice": ["auto", "none"],
         "max_states": 2000,
+        "thinking": {
+            "model": thinking_model_name(),
+            "mode": thinking_mode(),
+            "live": THINKING_ENGINE.is_available(),
+        },
     }
 
 
@@ -460,7 +473,9 @@ def chat(req: Request, b: ChatRequest):
         "n",
         "stream",
         "response_format",
+        "thinking",
     }
+    effective_thinking = b.get("thinking") or thinking_mode()
     if (
         set(b) - allowed_keys
         or b.get("n", 1) != 1
@@ -527,6 +542,14 @@ def chat(req: Request, b: ChatRequest):
 
     nlu_info = None
     composed_frame = None
+    slm_json_fulfilled = False
+    thinking_telemetry: dict = {
+        "model": thinking_model_name(),
+        "effort": effective_thinking,
+        "live": THINKING_ENGINE.is_available() if effective_thinking != "off" else False,
+        "stages": [],
+        "slm_ms": 0.0,
+    }
     last_topic = state.get("last_topic") if state else None
     last_entities = list(state.get("last_entities", [])) if state else []
     requested_mode = "live"
@@ -613,6 +636,20 @@ def chat(req: Request, b: ChatRequest):
             messages=messages,
             cases=visible_cases,
         )
+        # Stage 1 SLM assist (only fires when CPU NLU is ambiguous/uncertain)
+        nlu_info, nlu_slm_meta = hybrid_nlu_assist(
+            m,
+            q,
+            nlu_info,
+            state=state,
+            effort=effective_thinking,
+        )
+        if nlu_slm_meta.get("used"):
+            thinking_telemetry["stages"].append("nlu")
+            thinking_telemetry["slm_ms"] = round(
+                thinking_telemetry["slm_ms"] + float(nlu_slm_meta.get("elapsed_ms", 0.0)), 1
+            )
+            thinking_telemetry["nlu_assist"] = nlu_slm_meta
         goal = nlu_info["goal"]
         alternatives = nlu_info["alternatives"]
         facts = dict(nlu_info["facts"])
@@ -734,7 +771,7 @@ def chat(req: Request, b: ChatRequest):
             ans = saveproof(p, a, d, ans, facts)
             composed_frame = compose_decision(ans, style=style)
         elif not goal:
-            # Zero-LLM Hybrid Retrieval + Learned Reranker + Graph Expansion + Composer
+            # Stage 2: CPU Hybrid RAG + optional SLM query expansion when borderline
             day = __import__("datetime").date.today().isoformat()
             valid_allowed = {
                 x["id"]
@@ -744,19 +781,23 @@ def chat(req: Request, b: ChatRequest):
                 and (not x.get("valid_to") or day < x["valid_to"])
             }
             reranker = extras.get("reranker") or {}
-            passages = retrieve(
+            passages, rag_slm_meta = hybrid_retrieve_with_expansion(
                 m,
                 db,
                 nlu_info["effective_query"],
                 valid_allowed,
-                k=5,
-                tfidf_index=extras.get("tfidf"),
-                reranker=reranker,
-                graph=extras.get("graph"),
+                extras,
                 dialogue_act=dialogue_act,
-                questions_by_block=extras.get("questions_by_block"),
-                use_mmr=True,
+                k=5,
+                effort=effective_thinking,
+                slm_hint_query=nlu_info.get("slm_search_query"),
             )
+            if rag_slm_meta.get("used"):
+                thinking_telemetry["stages"].append("rag_expand")
+                thinking_telemetry["slm_ms"] = round(
+                    thinking_telemetry["slm_ms"] + float(rag_slm_meta.get("elapsed_ms", 0.0)), 1
+                )
+                thinking_telemetry["rag_expand"] = rag_slm_meta
             answer_threshold = float(
                 reranker.get("threshold", DEFAULT_ANSWERABILITY_THRESHOLD)
             )
@@ -782,6 +823,30 @@ def chat(req: Request, b: ChatRequest):
                     answer_bank=extras.get("answers"),
                     style=style,
                 )
+                # Stage 3: Grounded Qwen3.5-0.8B synthesis + deterministic Fidelity Gate
+                composed_frame, synth_meta = hybrid_synthesize(
+                    q,
+                    composed_frame,
+                    passages=chosen,
+                    dialogue_act=dialogue_act,
+                    style=style,
+                    effort=effective_thinking,
+                    response_format=rf,
+                    cache_key_prefix=d,
+                    is_decision_goal=False,
+                )
+                if synth_meta.get("used"):
+                    thinking_telemetry["stages"].append("synthesis")
+                    thinking_telemetry["slm_ms"] = round(
+                        thinking_telemetry["slm_ms"] + float(synth_meta.get("elapsed_ms", 0.0)), 1
+                    )
+                    thinking_telemetry["tokens_per_sec"] = synth_meta.get("tokens_per_sec", 0.0)
+                    thinking_telemetry["fidelity_verified"] = synth_meta.get("fidelity_verified")
+                    thinking_telemetry["fidelity_fallback"] = synth_meta.get("fidelity_fallback")
+                    thinking_telemetry["violations"] = synth_meta.get("violations", [])
+                    thinking_telemetry["thinking_trace"] = synth_meta.get("thinking_trace", "")
+                    thinking_telemetry["cached"] = synth_meta.get("cached", False)
+                    slm_json_fulfilled = bool(synth_meta.get("slm_json_fulfilled"))
                 last_topic = chosen[0].get("title") or chosen[0]["id"]
                 ans = result(
                     "answered",
@@ -833,6 +898,7 @@ def chat(req: Request, b: ChatRequest):
                             "style": style,
                             "reasons": composed_frame["reasons"],
                         },
+                        "thinking": thinking_telemetry,
                     },
                 )
             else:
@@ -849,6 +915,7 @@ def chat(req: Request, b: ChatRequest):
                             "abstained": True,
                         },
                         "composition": {"frame": "unsupported", "style": style},
+                        "thinking": thinking_telemetry,
                     },
                 )
             ans = saveproof(p, a, d, ans, facts)
@@ -881,6 +948,39 @@ def chat(req: Request, b: ChatRequest):
                 dialogue_act=dialogue_act,
                 style=style,
             )
+            if ans.get("status") == "answered":
+                cited_blocks = [
+                    blk
+                    for blk in m.get("blocks") or []
+                    if blk["id"] in set(ans.get("citations") or [])
+                ]
+                composed_frame, synth_meta = hybrid_synthesize(
+                    q,
+                    composed_frame,
+                    passages=cited_blocks,
+                    decision=ans.get("output") if isinstance(ans.get("output"), dict) else None,
+                    facts=facts,
+                    dialogue_act=dialogue_act,
+                    style=style,
+                    effort=effective_thinking,
+                    response_format=rf,
+                    cache_key_prefix=d,
+                    is_decision_goal=True,
+                )
+                if synth_meta.get("used"):
+                    thinking_telemetry["stages"].append("synthesis")
+                    thinking_telemetry["slm_ms"] = round(
+                        thinking_telemetry["slm_ms"] + float(synth_meta.get("elapsed_ms", 0.0)), 1
+                    )
+                    thinking_telemetry["tokens_per_sec"] = synth_meta.get("tokens_per_sec", 0.0)
+                    thinking_telemetry["fidelity_verified"] = synth_meta.get("fidelity_verified")
+                    thinking_telemetry["fidelity_fallback"] = synth_meta.get("fidelity_fallback")
+                    thinking_telemetry["violations"] = synth_meta.get("violations", [])
+                    thinking_telemetry["thinking_trace"] = synth_meta.get("thinking_trace", "")
+                    thinking_telemetry["cached"] = synth_meta.get("cached", False)
+                    slm_json_fulfilled = bool(synth_meta.get("slm_json_fulfilled"))
+                elif synth_meta.get("skipped_reason"):
+                    thinking_telemetry["skipped_reason"] = synth_meta["skipped_reason"]
             ans["pipeline"] = {
                 "nlu": nlu_info,
                 "composition": {
@@ -888,6 +988,7 @@ def chat(req: Request, b: ChatRequest):
                     "style": style,
                     "reasons": composed_frame["reasons"],
                 },
+                "thinking": thinking_telemetry,
             }
             try:
                 saved_p = get(t, "proofs", ans["trace_id"])
@@ -928,10 +1029,17 @@ def chat(req: Request, b: ChatRequest):
         "X-LKM-Trace-ID": ans["trace_id"],
         "X-LKM-Model-Digest": d,
         "X-LKM-Conversation-ID": conversation["id"],
+        **(
+            {"X-LKM-Thinking-Model": thinking_telemetry["model"]}
+            if thinking_telemetry.get("stages")
+            else {}
+        ),
     }
     tc = ans.get("tool_call")
     if tc:
         rendered_content = None
+    elif slm_json_fulfilled and composed_frame:
+        rendered_content = composed_frame["text"]
     elif rf and rf.get("type") in ("json_object", "json_schema"):
         rendered_content = realize_json_output(
             composed_frame or compose_decision(ans, facts=facts, style=style),

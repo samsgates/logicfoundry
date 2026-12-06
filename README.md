@@ -23,8 +23,17 @@ Use Linux or macOS with Python 3.12, Node 22 or 24, npm, Make, LibreOffice Write
 make bootstrap
 make migrate
 make seed
+make thinking-setup   # downloads llama.cpp + THINKING_MODEL (Qwen3.5-0.8B GGUF)
 make dev
 ```
+
+## SLM + LKM Hybrid Intelligence (`llama.cpp` + `THINKING_MODEL`)
+
+LogicFoundry pairs its deterministic Logical Knowledge Model (verified OKF v2, typed rule engine, hybrid BM25F + doc2query + TF-IDF retrieval, learned reranker, and Fidelity Gate) with a fast CPU Small Language Model (`THINKING_MODEL=Qwen3.5-0.8B` in `.env`) served locally via `llama.cpp`:
+
+- **Build time:** `DEEPSEEK_API_KEY` + `DEEPSEEK_MODEL` compiles documents into lossless, quote-anchored, fidelity-verified OKF v2 and optional Teacher paraphrases/questions.
+- **Runtime (100% local CPU):** `THINKING_MODEL` runs in a warm `llama-server` daemon (`127.0.0.1:8092`) with KV-cache reuse (`--cache-reuse 256`), barrier-safe thread budgeting (`--poll 0`), and `enable_thinking: false` by default (`auto` / `fast` / `deep` / `off` selectable per query or in the Playground). Every SLM response passes through a deterministic **Fidelity Gate** against LKM evidence so ungrounded numbers, dates, or decisions automatically fall back to the deterministic Composer.
+- **6-step Model Builder:** Open **Model Builder** in the sidebar to `Create → Knowledge (OKF) → Compile → Build → Playground → Export` (`.lkm` or OKF `.zip`), or serve any exported `.lkm` standalone via `.venv/bin/python -m logicfoundry.manage serve model.lkm --port 8095`.
 
 The developer profile uses SQLite and local content-addressed blobs. The Compose profile uses PostgreSQL, MinIO, separate control and runtime services, an asynchronous worker, and a durable fixture connector. Both use the same compiler, evaluator and public interfaces. The Node frontend on port 3000 proxies same-origin API calls. The local Python API on port 8090 also serves interactive OpenAPI documentation at /docs.
 

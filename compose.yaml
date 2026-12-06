@@ -13,6 +13,10 @@ x-env: &env
   DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
   DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
   DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+  THINKING_MODEL: ${THINKING_MODEL:-Qwen3.5-0.8B}
+  THINKING_QUANT: ${THINKING_QUANT:-Q4_K_M}
+  THINKING_URL: ${THINKING_URL:-http://thinking:8092}
+  THINKING_MODE: ${THINKING_MODE:-auto}
 x-api: &api
   build: .
   volumes: [foundry-data:/data]
@@ -71,6 +75,37 @@ services:
     <<: *api
     environment: *env
     command: ["uvicorn","logicfoundry.fixture:app","--host","0.0.0.0","--port","8091"]
+  thinking:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    restart: unless-stopped
+    volumes: [thinking-models:/root/.cache/llama.cpp]
+    command:
+      [
+        "-hf",
+        "unsloth/${THINKING_MODEL:-Qwen3.5-0.8B}-GGUF:${THINKING_QUANT:-Q4_K_M}",
+        "--alias",
+        "${THINKING_MODEL:-Qwen3.5-0.8B}",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8092",
+        "--poll",
+        "0",
+        "-c",
+        "2048",
+        "--parallel",
+        "1",
+        "-b",
+        "512",
+        "-ub",
+        "256",
+        "--cache-reuse",
+        "256",
+        "--jinja",
+        "--reasoning-budget",
+        "0",
+        "--no-webui",
+      ]
   web:
     build: apps/web
     depends_on:
@@ -81,4 +116,5 @@ volumes:
   pg-data:
   s3-data:
   foundry-data:
+  thinking-models:
 

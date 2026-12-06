@@ -62,7 +62,8 @@ export default function Workbench({
     [member, MB] = useState(""),
     [memberRole, MR] = useState("author"),
     [adminData, AD] = useState<Row[]>([]),
-    [okfEdit, OE] = useState("");
+    [okfEdit, OE] = useState(""),
+    [thinkStatus, TS] = useState<Row | null>(null);
   const blocks: Row[] = draft?.draft.blocks || [],
     activeBlock = blocks.find((v) => v.id === focusBlock) || blocks[0];
   const sourceRules: Row[] = (draft?.draft.rules || []).filter((v: Row) =>
@@ -87,6 +88,11 @@ export default function Workbench({
   }
   useEffect(() => {
     reload().catch((e) => E(e.message));
+    if (page === "Operations") {
+      json(root + "/thinking/status")
+        .then((v) => TS(v))
+        .catch(() => TS(null));
+    }
     BI(builds[0]?.id || "");
     AM(deploys[0]?.id || "");
   }, [mid, page]);
@@ -888,6 +894,53 @@ export default function Workbench({
                   <strong>{n}</strong>
                 </div>
               ))}
+            </div>
+            <h2>Thinking Engine (llama.cpp)</h2>
+            <div className="panel pad">
+              <div className="row between">
+                <div>
+                  <b>
+                    {thinkStatus?.configured_model || "Qwen3.5-0.8B"} (
+                    {thinkStatus?.quant || "Q4_K_M"})
+                  </b>
+                  <p className="muted" style={{ margin: "4px 0 0" }}>
+                    {thinkStatus?.live
+                      ? `Live at ${thinkStatus.url} · ${thinkStatus.threads} CPU threads · ${thinkStatus.gguf_size_mb} MB GGUF`
+                      : thinkStatus?.gguf_installed
+                        ? `Model ready (${thinkStatus.gguf_size_mb} MB) — server stopped`
+                        : "Run `make thinking-setup` to download llama.cpp and GGUF model."}
+                  </p>
+                </div>
+                <div className="actions">
+                  {!thinkStatus?.live && thinkStatus?.gguf_installed && (
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          const st = await json(
+                            root + "/thinking/start",
+                            "POST",
+                          );
+                          TS(st);
+                          return st;
+                        })
+                      }
+                    >
+                      Start llama-server
+                    </button>
+                  )}
+                  <button
+                    className="outline"
+                    disabled={busy || !thinkStatus?.live}
+                    onClick={() =>
+                      run(() => json(root + "/thinking/test", "POST"))
+                    }
+                  >
+                    Benchmark CPU speed
+                  </button>
+                </div>
+              </div>
             </div>
             <h2>Worker activity</h2>
             <div className="panel">

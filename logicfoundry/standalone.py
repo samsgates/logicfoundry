@@ -30,6 +30,14 @@ from .nlu import understand
 from .rank import DEFAULT_ANSWERABILITY_THRESHOLD
 from .runtime import _ensure_v2_extras, _extract_presentation, _match_why_not
 from .storage import sha
+from .thinking import (
+    ENGINE as THINKING_ENGINE,
+    hybrid_nlu_assist,
+    hybrid_retrieve_with_expansion,
+    hybrid_synthesize,
+    thinking_mode,
+    thinking_model_name,
+)
 
 
 def create_standalone_app(
@@ -51,7 +59,17 @@ def create_standalone_app(
 
     @app.get("/health/live")
     def live():
-        return {"status": "live", "model": name, "digest": digest, "runtime": "standalone-cpu"}
+        return {
+            "status": "live",
+            "model": name,
+            "digest": digest,
+            "runtime": "standalone-cpu",
+            "thinking": {
+                "model": thinking_model_name(),
+                "mode": thinking_mode(),
+                "live": THINKING_ENGINE.is_available(),
+            },
+        }
 
     @app.get("/v1/models")
     def list_models():
@@ -120,8 +138,13 @@ def create_standalone_app(
         if last.get("role") != "user" or not isinstance(last.get("content"), str):
             raise HTTPException(status_code=400, detail="Expected user message")
         q = last["content"][:12000]
+        effective_thinking = b.get("thinking") or thinking_mode()
+        slm_json_fulfilled = False
         nlu_info = understand(
             model, q, nlu_data=extras.get("nlu"), messages=messages
+        )
+        nlu_info, _ = hybrid_nlu_assist(
+            model, q, nlu_info, effort=effective_thinking
         )
         goal = nlu_info["goal"]
         facts = dict(nlu_info["facts"])
@@ -139,18 +162,16 @@ def create_standalone_app(
             frame = compose_decision(ans, style=style)
         elif not goal:
             reranker = extras.get("reranker") or {}
-            passages = retrieve(
+            passages, _ = hybrid_retrieve_with_expansion(
                 model,
                 db,
                 nlu_info["effective_query"],
                 allowed,
-                k=5,
-                tfidf_index=extras.get("tfidf"),
-                reranker=reranker,
-                graph=extras.get("graph"),
+                extras,
                 dialogue_act=dialogue_act,
-                questions_by_block=extras.get("questions_by_block"),
-                use_mmr=True,
+                k=5,
+                effort=effective_thinking,
+                slm_hint_query=nlu_info.get("slm_search_query"),
             )
             threshold = float(reranker.get("threshold", DEFAULT_ANSWERABILITY_THRESHOLD))
             top_score = passages[0]["score"] if passages else 0.0
@@ -172,6 +193,18 @@ def create_standalone_app(
                     answer_bank=extras.get("answers"),
                     style=style,
                 )
+                frame, synth_meta = hybrid_synthesize(
+                    q,
+                    frame,
+                    passages=chosen,
+                    dialogue_act=dialogue_act,
+                    style=style,
+                    effort=effective_thinking,
+                    response_format=rf,
+                    cache_key_prefix=digest,
+                    is_decision_goal=False,
+                )
+                slm_json_fulfilled = bool(synth_meta.get("slm_json_fulfilled"))
                 ans = result(
                     "answered",
                     "knowledge_retrieval",
@@ -190,8 +223,30 @@ def create_standalone_app(
                 dialogue_act=dialogue_act,
                 style=style,
             )
+            if ans.get("status") == "answered":
+                cited_blocks = [
+                    blk
+                    for blk in model.get("blocks") or []
+                    if blk["id"] in set(ans.get("citations") or [])
+                ]
+                frame, synth_meta = hybrid_synthesize(
+                    q,
+                    frame,
+                    passages=cited_blocks,
+                    decision=ans.get("output") if isinstance(ans.get("output"), dict) else None,
+                    facts=facts,
+                    dialogue_act=dialogue_act,
+                    style=style,
+                    effort=effective_thinking,
+                    response_format=rf,
+                    cache_key_prefix=digest,
+                    is_decision_goal=True,
+                )
+                slm_json_fulfilled = bool(synth_meta.get("slm_json_fulfilled"))
 
-        if rf and rf.get("type") in ("json_object", "json_schema"):
+        if slm_json_fulfilled:
+            content = frame["text"]
+        elif rf and rf.get("type") in ("json_object", "json_schema"):
             content = realize_json_output(
                 frame, ans, nlu_info=nlu_info, facts=facts, response_format=rf
             )

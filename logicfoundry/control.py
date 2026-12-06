@@ -462,6 +462,34 @@ def okf_status(req: Request):
     }
 
 
+@r.get("/thinking/status")
+def thinking_status_endpoint(req: Request):
+    principal(req)
+    from .thinking import ENGINE
+
+    return ENGINE.status()
+
+
+@r.post("/thinking/start")
+def thinking_start_endpoint(req: Request):
+    p = principal(req)
+    permit(p, "admin", "operator", "author")
+    from .thinking import start_thinking_server
+
+    try:
+        return start_thinking_server(auto_download=False)
+    except Exception as e:
+        fail(503, str(e))
+
+
+@r.post("/thinking/test")
+def thinking_test_endpoint(req: Request):
+    principal(req)
+    from .thinking import ENGINE
+
+    return ENGINE.benchmark()
+
+
 @r.patch("/sources/{sid}")
 def permissions(sid: str, req: Request, b: dict):
     p = principal(req)
