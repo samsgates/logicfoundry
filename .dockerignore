@@ -1,0 +1,9 @@
+.venv
+.logicfoundry
+.git
+**/__pycache__
+apps/web/node_modules
+apps/web/.next
+apps/web/.tsbuildinfo
+verification
+

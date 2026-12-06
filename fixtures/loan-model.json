@@ -1,0 +1,209 @@
+{
+  "format": "lkm/1.0",
+  "fields": {
+    "days": {
+      "type": "integer",
+      "min": 0
+    },
+    "staff": {
+      "type": "boolean"
+    },
+    "approved": {
+      "type": "boolean"
+    },
+    "items_complete": {
+      "type": "boolean"
+    }
+  },
+  "goals": {
+    "loan_eligible": {
+      "utterances": [
+        "Can I borrow equipment?",
+        "Check my loan eligibility"
+      ]
+    },
+    "loan_period": {
+      "kind": "reference",
+      "utterances": [
+        "What is the maximum loan period?"
+      ],
+      "answer": {
+        "days": 14
+      },
+      "evidence": [
+        "L1"
+      ]
+    },
+    "loan_checklist": {
+      "kind": "reference",
+      "utterances": [
+        "Which documents do I need?"
+      ],
+      "answer": {
+        "items": [
+          "staff identification",
+          "asset record",
+          "manager approval for contractors"
+        ]
+      },
+      "evidence": [
+        "L2"
+      ]
+    }
+  },
+  "blocks": [
+    {
+      "id": "L1",
+      "text": "Staff and approved contractors may borrow for up to 14 days with a complete checklist.",
+      "locator": {
+        "line": 1
+      },
+      "disposition": "approved"
+    },
+    {
+      "id": "L2",
+      "text": "Collect staff identification, asset record and manager approval for contractors.",
+      "locator": {
+        "line": 2
+      },
+      "disposition": "approved"
+    }
+  ],
+  "rules": [
+    {
+      "rule_id": "loan.yes",
+      "goal": "loan_eligible",
+      "when": {
+        "op": "and",
+        "args": [
+          {
+            "op": "lte",
+            "args": [
+              {
+                "op": "ref",
+                "path": "case.days"
+              },
+              {
+                "op": "literal",
+                "type": "integer",
+                "value": 14
+              }
+            ]
+          },
+          {
+            "op": "or",
+            "args": [
+              {
+                "op": "ref",
+                "path": "case.staff"
+              },
+              {
+                "op": "ref",
+                "path": "case.approved"
+              }
+            ]
+          },
+          {
+            "op": "ref",
+            "path": "case.items_complete"
+          }
+        ]
+      },
+      "then": {
+        "eligible": true
+      },
+      "evidence_ids": [
+        "L1",
+        "L2"
+      ]
+    },
+    {
+      "rule_id": "loan.no",
+      "goal": "loan_eligible",
+      "when": {
+        "op": "not",
+        "args": [
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "lte",
+                "args": [
+                  {
+                    "op": "ref",
+                    "path": "case.days"
+                  },
+                  {
+                    "op": "literal",
+                    "type": "integer",
+                    "value": 14
+                  }
+                ]
+              },
+              {
+                "op": "or",
+                "args": [
+                  {
+                    "op": "ref",
+                    "path": "case.staff"
+                  },
+                  {
+                    "op": "ref",
+                    "path": "case.approved"
+                  }
+                ]
+              },
+              {
+                "op": "ref",
+                "path": "case.items_complete"
+              }
+            ]
+          }
+        ]
+      },
+      "then": {
+        "eligible": false
+      },
+      "evidence_ids": [
+        "L1",
+        "L2"
+      ]
+    }
+  ],
+  "tools": {},
+  "aliases": {},
+  "issues": [],
+  "examples": [
+    {
+      "goal": "loan_eligible",
+      "facts": {
+        "days": 14,
+        "staff": true,
+        "items_complete": true
+      },
+      "status": "answered",
+      "output": {
+        "eligible": true
+      }
+    },
+    {
+      "goal": "loan_eligible",
+      "facts": {
+        "days": 15
+      },
+      "status": "answered",
+      "output": {
+        "eligible": false
+      }
+    },
+    {
+      "goal": "loan_eligible",
+      "facts": {
+        "days": 1,
+        "staff": true
+      },
+      "status": "clarify",
+      "output": null
+    }
+  ]
+}

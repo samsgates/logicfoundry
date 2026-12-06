@@ -1,0 +1,20 @@
+{
+  "model_sha256": "173c5b0d5657cef68cb6b43b64858df70ed3a78d10099924e137db1ab05da750",
+  "blocks": 10000,
+  "rules": 500,
+  "bytes": 2242566,
+  "build_seconds": 0.06916537899996911,
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu_affinity": 9,
+  "profile": "70% decision, 20% retrieval, 10% clarification. SQLite and local object storage.",
+  "duration_seconds": 899.9162520660002,
+  "target_rps": 10,
+  "requests": 9000,
+  "correct": 9000,
+  "errors": 0,
+  "cold_ms": 57.80635100018117,
+  "p50_ms": 6.683,
+  "p95_ms": 35.033,
+  "p99_ms": 52.413,
+  "server_peak_rss": "112964 kB"
+}

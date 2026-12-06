@@ -1,0 +1,22 @@
+test_ambiguous_unique (test_advanced.Advanced.test_ambiguous_unique) ... ok
+test_currency_mismatch (test_advanced.Advanced.test_currency_mismatch) ... ok
+test_gate_bounds (test_advanced.Advanced.test_gate_bounds) ... ok
+test_okf (test_advanced.Advanced.test_okf) ... ok
+test_recursive_closure_and_guard (test_advanced.Advanced.test_recursive_closure_and_guard) ... ok
+test_all_routes_and_day42 (test_core.Core.test_all_routes_and_day42) ... ok
+test_bound (test_core.Core.test_bound) ... ok
+test_compile_from_unstructured_file (test_core.Core.test_compile_from_unstructured_file) ... ok
+test_dates (test_core.Core.test_dates) ... ok
+test_derived_cycle (test_core.Core.test_derived_cycle) ... ok
+test_five_file_formats_and_ocr (test_core.Core.test_five_file_formats_and_ocr) ... ok
+test_independent_domain (test_core.Core.test_independent_domain) ... ok
+test_missing_rule_dependency (test_core.Core.test_missing_rule_dependency) ... ok
+test_rank_respects_visible_set (test_core.Core.test_rank_respects_visible_set) ... ok
+test_reproducible_archive (test_core.Core.test_reproducible_archive) ... ok
+test_signature_integrity (test_core.Core.test_signature_integrity) ... ok
+test_threshold_change (test_core.Core.test_threshold_change) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.805s
+
+OK

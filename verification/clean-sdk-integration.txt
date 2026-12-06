@@ -1,0 +1,6 @@
+JavaScript SDK verified: chat, stream, streamed tool arguments and authoritative-result validation.
+PASS native API, Python/JS SDKs, streaming, hosted HTTP and client-owned tool continuation
+PASS real upload, extraction, draft, approval, asynchronous build, deployment, race, rollback, access revocation and isolation
+PASS lost acknowledgement reconciled to one downstream write
+PASS validated writes with durable downstream idempotency
+PASS day-42 source amendment, changed-case witness, independent review, atomic promotion and rollback

@@ -1,0 +1,412 @@
+[
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 0,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 0,
+      "verified_outage": false
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 0
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 0,
+      "verified_outage": {
+        "conflicting": [
+          true,
+          false
+        ]
+      }
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 29,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 29,
+      "verified_outage": false
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 29
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 29,
+      "verified_outage": {
+        "conflicting": [
+          true,
+          false
+        ]
+      }
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 30,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 30,
+      "verified_outage": false
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 30
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 30,
+      "verified_outage": {
+        "conflicting": [
+          true,
+          false
+        ]
+      }
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 31,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 31,
+      "verified_outage": false
+    },
+    "status": "answered",
+    "output": {
+      "route": "specialist"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 31
+    },
+    "status": "needs_evidence",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 31,
+      "verified_outage": {
+        "conflicting": [
+          true,
+          false
+        ]
+      }
+    },
+    "status": "conflict",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 44,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 44,
+      "verified_outage": false
+    },
+    "status": "answered",
+    "output": {
+      "route": "specialist"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 44
+    },
+    "status": "needs_evidence",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 44,
+      "verified_outage": {
+        "conflicting": [
+          true,
+          false
+        ]
+      }
+    },
+    "status": "conflict",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 45,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 45,
+      "verified_outage": false
+    },
+    "status": "answered",
+    "output": {
+      "route": "specialist"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 45
+    },
+    "status": "needs_evidence",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 45,
+      "verified_outage": {
+        "conflicting": [
+          true,
+          false
+        ]
+      }
+    },
+    "status": "conflict",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 46,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "specialist"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 46,
+      "verified_outage": false
+    },
+    "status": "answered",
+    "output": {
+      "route": "specialist"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 46
+    },
+    "status": "answered",
+    "output": {
+      "route": "specialist"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 46,
+      "verified_outage": {
+        "conflicting": [
+          true,
+          false
+        ]
+      }
+    },
+    "status": "answered",
+    "output": {
+      "route": "specialist"
+    }
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "verified_outage": true
+    },
+    "status": "clarify",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "verified_outage": false
+    },
+    "status": "clarify",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {},
+    "status": "clarify",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "verified_outage": {
+        "conflicting": [
+          true,
+          false
+        ]
+      }
+    },
+    "status": "clarify",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": -1,
+      "verified_outage": true
+    },
+    "status": "invalid_facts",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": -1,
+      "verified_outage": false
+    },
+    "status": "invalid_facts",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": -1
+    },
+    "status": "invalid_facts",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": -1,
+      "verified_outage": {
+        "conflicting": [
+          true,
+          false
+        ]
+      }
+    },
+    "status": "invalid_facts",
+    "output": null
+  },
+  {
+    "goal": "route_notice",
+    "facts": {
+      "elapsed_days": 42,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    }
+  }
+]

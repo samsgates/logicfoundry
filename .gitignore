@@ -1,0 +1,10 @@
+.venv/
+.next/
+node_modules/
+.logicfoundry/
+.env
+*.pyc
+__pycache__/
+*.tsbuildinfo
+backups/
+

@@ -1,0 +1,10 @@
+# Running the verification suite
+
+Run make bootstrap with Python 3.12 and Node.js 22+. Install LibreOffice Writer, Tesseract English and CPU fonts before the document tests. make test runs the deterministic suite against an isolated fixture corpus. The production Next.js build performs full TypeScript checking. For the browser suite additionally install Playwright with .venv/bin/pip install playwright and .venv/bin/playwright install chromium. Point CHROMIUM_PATH at the resulting executable. Run make e2e to launch the services, open a real browser and exercise the public workflow. The test runner starts its own instances on loopback ports 8090, 8091 and 3000 and terminates them afterward. Stop a development stack on the same ports first.
+
+Run python tests/restore_drill.py for a fresh-target restoration check. Run make benchmark or python -m scripts.benchmark --seconds 60 --out smoke.json for a shorter profile. The default benchmark lasts 15 minutes at ten HTTP requests per second and records accuracy along with latency. A failed result is counted even if the server responds rapidly. The timed test exercises decisions, clarifications and retrieval; live upstream latency needs a connector-specific load suite.
+
+To regenerate all original Word, Markdown, text and PDF fixtures run python -m scripts.create_fixtures. Keep holdouts in a separate protected database and evaluate real customer language using an independent positive, negative, clarification and conflict corpus. Use scripts/calibrate.py for development-only threshold calibration. Do not change the public fixtures to hide an unintended semantics change.
+
+The test outputs shipped in verification/ document this build. Rerun the suite after changing model syntax, converter binaries, browser dependencies, database version or release policy. The reference fixture service includes a test-only lost-acknowledgement mode. Production should use separately provisioned tenant connectors and enforce the declared reconciliation contract.
+

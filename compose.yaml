@@ -1,0 +1,84 @@
+name: logicfoundry
+x-env: &env
+  DATABASE_URL: postgresql+psycopg://logicfoundry:local-app-only@postgres/logicfoundry
+  LF_DATA: /data
+  LF_BUCKET: logicfoundry
+  LF_S3_URL: http://objects:9000
+  AWS_ACCESS_KEY_ID: localfoundry
+  AWS_SECRET_ACCESS_KEY: localfoundry-storage
+  AWS_DEFAULT_REGION: us-east-1
+  LF_FIXTURE_URL: http://fixture:8091
+  LF_FIXTURE_SECRET: local-fixture
+  LF_DEMO: "1"
+  DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+  DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+  DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+x-api: &api
+  build: .
+  volumes: [foundry-data:/data]
+  init: true
+  restart: unless-stopped
+  depends_on:
+    initialize: {condition: service_completed_successfully}
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: logicfoundry
+      POSTGRES_USER: bootstrap
+      POSTGRES_PASSWORD: local-bootstrap-only
+    volumes: [pg-data:/var/lib/postgresql/data, ./ops/postgres-init.sql:/docker-entrypoint-initdb.d/01-app.sql:ro]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U bootstrap -d logicfoundry"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  objects:
+    image: cgr.dev/chainguard/minio:latest
+    user: "0"
+    command: server /storage
+    environment: {MINIO_ROOT_USER: localfoundry, MINIO_ROOT_PASSWORD: localfoundry-storage}
+    volumes: [s3-data:/storage]
+  initialize:
+    build: .
+    environment: *env
+    volumes: [foundry-data:/data]
+    depends_on:
+      postgres: {condition: service_healthy}
+      objects: {condition: service_started}
+    command: ["sh","-ec","python -m scripts.init_bucket && alembic upgrade head && python -m logicfoundry.manage seed"]
+  control:
+    <<: *api
+    environment: {<<: *env, LF_SERVICE: control}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  runtime:
+    <<: *api
+    environment: {<<: *env, LF_SERVICE: runtime}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  worker:
+    <<: *api
+    environment: *env
+    command: ["python","-m","logicfoundry.jobs"]
+  fixture:
+    <<: *api
+    environment: *env
+    command: ["uvicorn","logicfoundry.fixture:app","--host","0.0.0.0","--port","8091"]
+  web:
+    build: apps/web
+    depends_on:
+      control: {condition: service_healthy}
+      runtime: {condition: service_healthy}
+    ports: ["127.0.0.1:3000:3000"]
+volumes:
+  pg-data:
+  s3-data:
+  foundry-data:
+
