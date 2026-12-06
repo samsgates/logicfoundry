@@ -1281,6 +1281,54 @@
         "summary": "Model"
       }
     },
+    "/lkm/v1/models/{mid}": {
+      "delete": {
+        "description": "Delete a model with its sources, builds, deployments, evaluations and feedback.",
+        "operationId": "delete_model_lkm_v1_models__mid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mid",
+            "required": true,
+            "schema": {
+              "title": "Mid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Confirm",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Model"
+      }
+    },
     "/lkm/v1/models/{mid}/compare": {
       "get": {
         "operationId": "compare_lkm_v1_models__mid__compare_get",
@@ -1381,6 +1429,44 @@
           }
         },
         "summary": "Compile Model"
+      }
+    },
+    "/lkm/v1/models/{mid}/dependencies": {
+      "get": {
+        "description": "What deleting this model would remove.",
+        "operationId": "model_dependencies_lkm_v1_models__mid__dependencies_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mid",
+            "required": true,
+            "schema": {
+              "title": "Mid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Model Dependencies"
       }
     },
     "/lkm/v1/models/{mid}/draft": {
@@ -2058,6 +2144,92 @@
           }
         },
         "summary": "Project"
+      }
+    },
+    "/lkm/v1/projects/{pid}": {
+      "delete": {
+        "description": "Delete every model in the project (with their dependencies), then the project.",
+        "operationId": "delete_project_lkm_v1_projects__pid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Confirm",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Project"
+      }
+    },
+    "/lkm/v1/projects/{pid}/dependencies": {
+      "get": {
+        "description": "What deleting this project would remove, model by model.",
+        "operationId": "project_dependencies_lkm_v1_projects__pid__dependencies_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Project Dependencies"
       }
     },
     "/lkm/v1/quick-models": {

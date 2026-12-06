@@ -3,7 +3,7 @@ from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import JSONResponse, PlainTextResponse
 from cryptography.exceptions import InvalidSignature
 from jsonschema.exceptions import ValidationError
-from . import access, control, runtime, connectors, extensions, lifecycle
+from . import access, control, runtime, connectors, extensions, lifecycle, deletion
 from .storage import *
 from .engine import Invalid
 
@@ -16,6 +16,7 @@ def create(service="all"):
         app.include_router(connectors.router)
         app.include_router(extensions.r)
         app.include_router(lifecycle.r)
+        app.include_router(deletion.r)
     if service in ("runtime", "all"):
         app.include_router(runtime.r)
     counters = {"requests": 0, "errors": 0}
