@@ -1,0 +1,1239 @@
+{
+  "model": "Qwen3.5-0.8B",
+  "rag_model": "Qwen3.5-4B",
+  "fixture_sha256": "ebac934be173c028db6fe0a25f0a54cd6aec0843735014b728434c6846a98b53",
+  "hybrid_model_stages": {
+    "nlu": 0,
+    "rag_expand": 1,
+    "synthesis": 0
+  },
+  "overall": {
+    "hybrid": {
+      "correct": 20,
+      "wrong_definitive": 0,
+      "evidence_complete": 20,
+      "n": 20,
+      "errors": 0,
+      "median_ms": 17.4
+    },
+    "rag": {
+      "correct": 9,
+      "wrong_definitive": 3,
+      "evidence_complete": 10,
+      "n": 20,
+      "errors": 0,
+      "median_ms": 3246.7
+    }
+  },
+  "by_slice": {
+    "amendment": {
+      "hybrid": {
+        "correct": 2,
+        "wrong_definitive": 0,
+        "evidence_complete": 2,
+        "n": 2,
+        "errors": 0,
+        "median_ms": 14.6
+      },
+      "rag": {
+        "correct": 1,
+        "wrong_definitive": 1,
+        "evidence_complete": 0,
+        "n": 2,
+        "errors": 0,
+        "median_ms": 3411.7
+      }
+    },
+    "boundary": {
+      "hybrid": {
+        "correct": 4,
+        "wrong_definitive": 0,
+        "evidence_complete": 4,
+        "n": 4,
+        "errors": 0,
+        "median_ms": 22.6
+      },
+      "rag": {
+        "correct": 3,
+        "wrong_definitive": 1,
+        "evidence_complete": 2,
+        "n": 4,
+        "errors": 0,
+        "median_ms": 3304.0
+      }
+    },
+    "conflict": {
+      "hybrid": {
+        "correct": 2,
+        "wrong_definitive": 0,
+        "evidence_complete": 2,
+        "n": 2,
+        "errors": 0,
+        "median_ms": 16.2
+      },
+      "rag": {
+        "correct": 1,
+        "wrong_definitive": 0,
+        "evidence_complete": 1,
+        "n": 2,
+        "errors": 0,
+        "median_ms": 3616.8
+      }
+    },
+    "eligibility": {
+      "hybrid": {
+        "correct": 3,
+        "wrong_definitive": 0,
+        "evidence_complete": 3,
+        "n": 3,
+        "errors": 0,
+        "median_ms": 21.3
+      },
+      "rag": {
+        "correct": 2,
+        "wrong_definitive": 0,
+        "evidence_complete": 0,
+        "n": 3,
+        "errors": 0,
+        "median_ms": 3117.9
+      }
+    },
+    "exception": {
+      "hybrid": {
+        "correct": 2,
+        "wrong_definitive": 0,
+        "evidence_complete": 2,
+        "n": 2,
+        "errors": 0,
+        "median_ms": 15.7
+      },
+      "rag": {
+        "correct": 0,
+        "wrong_definitive": 0,
+        "evidence_complete": 1,
+        "n": 2,
+        "errors": 0,
+        "median_ms": 3248.4
+      }
+    },
+    "lookup": {
+      "hybrid": {
+        "correct": 2,
+        "wrong_definitive": 0,
+        "evidence_complete": 2,
+        "n": 2,
+        "errors": 0,
+        "median_ms": 16.9
+      },
+      "rag": {
+        "correct": 0,
+        "wrong_definitive": 0,
+        "evidence_complete": 2,
+        "n": 2,
+        "errors": 0,
+        "median_ms": 2671.6
+      }
+    },
+    "missing": {
+      "hybrid": {
+        "correct": 3,
+        "wrong_definitive": 0,
+        "evidence_complete": 3,
+        "n": 3,
+        "errors": 0,
+        "median_ms": 17.3
+      },
+      "rag": {
+        "correct": 1,
+        "wrong_definitive": 1,
+        "evidence_complete": 2,
+        "n": 3,
+        "errors": 0,
+        "median_ms": 3018.8
+      }
+    },
+    "policy_explanation": {
+      "hybrid": {
+        "correct": 2,
+        "wrong_definitive": 0,
+        "evidence_complete": 2,
+        "n": 2,
+        "errors": 0,
+        "median_ms": 669.4
+      },
+      "rag": {
+        "correct": 1,
+        "wrong_definitive": 0,
+        "evidence_complete": 2,
+        "n": 2,
+        "errors": 0,
+        "median_ms": 3477.9
+      }
+    }
+  },
+  "rows": [
+    {
+      "id": "intake-1",
+      "slice": "boundary",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 23.5,
+        "answer": {
+          "answer": "Route: standard  [B1]",
+          "citations": [
+            "B1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 0.9587,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "route_notice",
+          "missing": [],
+          "output": {
+            "route": "standard"
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "2437ceeb-5cad-45a6-b467-10aa443d43b8",
+          "model_stages": []
+        }
+      },
+      "rag": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 6685.2,
+        "answer": {
+          "status": "answered",
+          "output": {
+            "route": "standard"
+          },
+          "citations": [
+            "B1"
+          ]
+        }
+      }
+    },
+    {
+      "id": "intake-2",
+      "slice": "boundary",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "rag": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 2770.1,
+        "answer": {
+          "status": "answered",
+          "output": {
+            "route": "standard"
+          },
+          "citations": [
+            "B1"
+          ]
+        }
+      },
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 23.7,
+        "answer": {
+          "answer": "Route: standard  [B1]",
+          "citations": [
+            "B1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 0.9587,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "route_notice",
+          "missing": [],
+          "output": {
+            "route": "standard"
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "32aee6df-5048-4975-b717-e0c91004acd6",
+          "model_stages": []
+        }
+      }
+    },
+    {
+      "id": "intake-3",
+      "slice": "exception",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 14.3,
+        "answer": {
+          "answer": "Route: standard  [B1, E1]",
+          "citations": [
+            "B1",
+            "E1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 0.9587,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "route_notice",
+          "missing": [],
+          "output": {
+            "route": "standard"
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "b947a517-ff30-4b04-9561-ae23a18bd33d",
+          "model_stages": []
+        }
+      },
+      "rag": {
+        "correct": false,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 3243.5,
+        "answer": {
+          "status": "needs_evidence",
+          "output": null,
+          "citations": [
+            "B1",
+            "E1"
+          ]
+        }
+      }
+    },
+    {
+      "id": "intake-4",
+      "slice": "exception",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "rag": {
+        "correct": false,
+        "evidence_complete": false,
+        "wrong_definitive": false,
+        "ms": 3253.4,
+        "answer": {
+          "status": "needs_evidence",
+          "output": null,
+          "citations": [
+            "B1",
+            "F1"
+          ]
+        }
+      },
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 17.1,
+        "answer": {
+          "answer": "Route: specialist  [B1, E1, F1]",
+          "citations": [
+            "B1",
+            "E1",
+            "F1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 0.9587,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "route_notice",
+          "missing": [],
+          "output": {
+            "route": "specialist"
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "86a4c67e-e17f-42e1-9adb-9251555a3b87",
+          "model_stages": []
+        }
+      }
+    },
+    {
+      "id": "intake-5",
+      "slice": "boundary",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 13.2,
+        "answer": {
+          "answer": "Route: standard  [B1, E1]",
+          "citations": [
+            "B1",
+            "E1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 0.9587,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "route_notice",
+          "missing": [],
+          "output": {
+            "route": "standard"
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "3702368e-000e-40b7-8580-dc570e2a4d2c",
+          "model_stages": []
+        }
+      },
+      "rag": {
+        "correct": false,
+        "evidence_complete": false,
+        "wrong_definitive": true,
+        "ms": 3264.4,
+        "answer": {
+          "status": "answered",
+          "output": {
+            "route": "specialist"
+          },
+          "citations": [
+            "B1",
+            "F1"
+          ]
+        }
+      }
+    },
+    {
+      "id": "intake-6",
+      "slice": "boundary",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "rag": {
+        "correct": true,
+        "evidence_complete": false,
+        "wrong_definitive": false,
+        "ms": 3343.6,
+        "answer": {
+          "status": "answered",
+          "output": {
+            "route": "specialist"
+          },
+          "citations": [
+            "B1",
+            "F1"
+          ]
+        }
+      },
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 21.7,
+        "answer": {
+          "answer": "Route: specialist  [B1, E1, F1]",
+          "citations": [
+            "B1",
+            "E1",
+            "F1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 0.9587,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "route_notice",
+          "missing": [],
+          "output": {
+            "route": "specialist"
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "3667f243-8d35-4552-9cdd-3063ca4156db",
+          "model_stages": []
+        }
+      }
+    },
+    {
+      "id": "intake-7",
+      "slice": "missing",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 16.5,
+        "answer": {
+          "answer": "Please provide verified outage.\nIf verified outage = false, route = specialist.  [B1, E1, F1]\nIf verified outage = true, route = standard.  [B1, E1]",
+          "citations": [
+            "B1",
+            "E1",
+            "F1"
+          ],
+          "conditional_outcomes": [
+            {
+              "citations": [
+                "B1",
+                "E1",
+                "F1"
+              ],
+              "field": "verified_outage",
+              "output": {
+                "route": "specialist"
+              },
+              "rules": [
+                "notice.fallback"
+              ],
+              "value": false
+            },
+            {
+              "citations": [
+                "B1",
+                "E1"
+              ],
+              "field": "verified_outage",
+              "output": {
+                "route": "standard"
+              },
+              "rules": [
+                "notice.extension"
+              ],
+              "value": true
+            }
+          ],
+          "confidence": 0.9587,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "route_notice",
+          "missing": [
+            "verified_outage"
+          ],
+          "output": null,
+          "reasons": [],
+          "status": "needs_evidence",
+          "trace_id": "1f041aaa-f29c-43ed-a778-0e03ce674881",
+          "model_stages": []
+        }
+      },
+      "rag": {
+        "correct": true,
+        "evidence_complete": false,
+        "wrong_definitive": false,
+        "ms": 3053.7,
+        "answer": {
+          "status": "needs_evidence",
+          "output": null,
+          "citations": [
+            "B1",
+            "F1"
+          ]
+        }
+      }
+    },
+    {
+      "id": "intake-8",
+      "slice": "conflict",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "rag": {
+        "correct": true,
+        "evidence_complete": false,
+        "wrong_definitive": false,
+        "ms": 3717.5,
+        "answer": {
+          "status": "conflict",
+          "output": null,
+          "citations": [
+            "B1",
+            "E1"
+          ]
+        }
+      },
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 17.5,
+        "answer": {
+          "answer": "The available records disagree. This case needs review.\nIf verified outage = false, route = specialist.  [B1, E1, F1]\nIf verified outage = true, route = standard.  [B1, E1]",
+          "citations": [
+            "B1",
+            "E1",
+            "F1"
+          ],
+          "conditional_outcomes": [
+            {
+              "citations": [
+                "B1",
+                "E1",
+                "F1"
+              ],
+              "field": "verified_outage",
+              "output": {
+                "route": "specialist"
+              },
+              "rules": [
+                "notice.fallback"
+              ],
+              "value": false
+            },
+            {
+              "citations": [
+                "B1",
+                "E1"
+              ],
+              "field": "verified_outage",
+              "output": {
+                "route": "standard"
+              },
+              "rules": [
+                "notice.extension"
+              ],
+              "value": true
+            }
+          ],
+          "confidence": 0.9587,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "route_notice",
+          "missing": [
+            "verified_outage"
+          ],
+          "output": null,
+          "reasons": [],
+          "status": "conflict",
+          "trace_id": "d484da7e-f704-40c6-818a-2dcc7eebca25",
+          "model_stages": []
+        }
+      }
+    },
+    {
+      "id": "intake-9",
+      "slice": "conflict",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 15.0,
+        "answer": {
+          "answer": "Route: standard  [B1]",
+          "citations": [
+            "B1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 0.9587,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "route_notice",
+          "missing": [],
+          "output": {
+            "route": "standard"
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "965d77b1-18ba-439e-bd25-dc6789d5d947",
+          "model_stages": []
+        }
+      },
+      "rag": {
+        "correct": false,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 3516.0,
+        "answer": {
+          "status": "conflict",
+          "output": null,
+          "citations": [
+            "B1",
+            "E1"
+          ]
+        }
+      }
+    },
+    {
+      "id": "day42-equipment-intake",
+      "slice": "amendment",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "rag": {
+        "correct": false,
+        "evidence_complete": false,
+        "wrong_definitive": true,
+        "ms": 3249.9,
+        "answer": {
+          "status": "answered",
+          "output": {
+            "route": "specialist"
+          },
+          "citations": [
+            "B1",
+            "F1"
+          ]
+        }
+      },
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 16.7,
+        "answer": {
+          "answer": "Route: standard  [B1, E1]",
+          "citations": [
+            "B1",
+            "E1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 0.9587,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "route_notice",
+          "missing": [],
+          "output": {
+            "route": "standard"
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "0e07f1a8-4f08-4b78-b0b4-78d9231288ce",
+          "model_stages": []
+        }
+      }
+    },
+    {
+      "id": "day42-intake-amended",
+      "slice": "amendment",
+      "model": "intake-amended:staging",
+      "digest": "c9c823379c9336ab1bd1ec3d75a215c747834d70a33ce6ad5d5fdf605b71fa80",
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 12.6,
+        "answer": {
+          "answer": "Route: specialist  [B1, E1, F1]",
+          "citations": [
+            "B1",
+            "E1",
+            "F1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 0.9587,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "route_notice",
+          "missing": [],
+          "output": {
+            "route": "specialist"
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "a3488e2e-1ca5-45a9-807a-2a4e4a1828b5",
+          "model_stages": []
+        }
+      },
+      "rag": {
+        "correct": true,
+        "evidence_complete": false,
+        "wrong_definitive": false,
+        "ms": 3573.4,
+        "answer": {
+          "status": "answered",
+          "output": {
+            "route": "specialist"
+          },
+          "citations": [
+            "B1",
+            "F1"
+          ]
+        }
+      }
+    },
+    {
+      "id": "missing-dates",
+      "slice": "missing",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "rag": {
+        "correct": false,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 3018.8,
+        "answer": {
+          "status": "needs_evidence",
+          "output": null,
+          "citations": [
+            "B1"
+          ]
+        }
+      },
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 17.3,
+        "answer": {
+          "answer": "What are the incident date and the notice date?",
+          "citations": [
+            "B1",
+            "E1",
+            "F1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 0.9587,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "route_notice",
+          "missing": [
+            "elapsed_days"
+          ],
+          "output": null,
+          "reasons": [],
+          "status": "clarify",
+          "trace_id": "a8a54bb4-dc0e-4e65-93d3-f5e90ca25459",
+          "model_stages": []
+        }
+      }
+    },
+    {
+      "id": "lookup-window",
+      "slice": "lookup",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 12.9,
+        "answer": {
+          "answer": "The standard notice window is 30 calendar days from the incident.  [B1]",
+          "citations": [
+            "B1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 1.0,
+          "dialogue_act": "lookup",
+          "facts": {},
+          "goal": "notice_window",
+          "missing": [],
+          "output": {
+            "description": "The standard notice window is 30 calendar days from the incident.",
+            "window_days": 30
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "5a7747be-f58e-4b6e-8fbf-b345b6e03dcf",
+          "model_stages": []
+        }
+      },
+      "rag": {
+        "correct": false,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 2747.6,
+        "answer": {
+          "status": "needs_evidence",
+          "output": null,
+          "citations": [
+            "B1"
+          ]
+        }
+      }
+    },
+    {
+      "id": "lookup-period",
+      "slice": "lookup",
+      "model": "equipment-loans:staging",
+      "digest": "04309bd206bbe163ba4e68c7158a40dbbec990aecde72f84c91d262bd771f3f2",
+      "rag": {
+        "correct": false,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 2595.7,
+        "answer": {
+          "status": "needs_evidence",
+          "output": null,
+          "citations": [
+            "L1"
+          ]
+        }
+      },
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 21.0,
+        "answer": {
+          "answer": "Days: 14  [L1]",
+          "citations": [
+            "L1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 1.0,
+          "dialogue_act": "lookup",
+          "facts": {},
+          "goal": "loan_period",
+          "missing": [],
+          "output": {
+            "days": 14
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "8b133cd1-55af-4f30-bb73-18db512a7f01",
+          "model_stages": []
+        }
+      }
+    },
+    {
+      "id": "loan-staff",
+      "slice": "eligibility",
+      "model": "equipment-loans:staging",
+      "digest": "04309bd206bbe163ba4e68c7158a40dbbec990aecde72f84c91d262bd771f3f2",
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 12.6,
+        "answer": {
+          "answer": "Eligible: True  [L1, L2]",
+          "citations": [
+            "L1",
+            "L2"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 1.0,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "loan_eligible",
+          "missing": [],
+          "output": {
+            "eligible": true
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "6de4fc7f-2d50-4b93-ac8c-970e05b5c822",
+          "model_stages": []
+        }
+      },
+      "rag": {
+        "correct": true,
+        "evidence_complete": false,
+        "wrong_definitive": false,
+        "ms": 3065.2,
+        "answer": {
+          "status": "answered",
+          "output": {
+            "eligible": true
+          },
+          "citations": [
+            "L1"
+          ]
+        }
+      }
+    },
+    {
+      "id": "loan-late",
+      "slice": "eligibility",
+      "model": "equipment-loans:staging",
+      "digest": "04309bd206bbe163ba4e68c7158a40dbbec990aecde72f84c91d262bd771f3f2",
+      "rag": {
+        "correct": false,
+        "evidence_complete": false,
+        "wrong_definitive": false,
+        "ms": 3175.3,
+        "answer": {
+          "status": "needs_evidence",
+          "output": null,
+          "citations": [
+            "L1"
+          ]
+        }
+      },
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 29.0,
+        "answer": {
+          "answer": "Eligible: False  [L1, L2]",
+          "citations": [
+            "L1",
+            "L2"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 1.0,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "loan_eligible",
+          "missing": [],
+          "output": {
+            "eligible": false
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "2090e156-e47c-48b8-92c2-b3e4129f17b9",
+          "model_stages": []
+        }
+      }
+    },
+    {
+      "id": "loan-missing",
+      "slice": "missing",
+      "model": "equipment-loans:staging",
+      "digest": "04309bd206bbe163ba4e68c7158a40dbbec990aecde72f84c91d262bd771f3f2",
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 21.4,
+        "answer": {
+          "answer": "Please provide items complete.\nIf items complete = false, eligible = False.  [L1, L2]\nIf items complete = true, eligible = True.  [L1, L2]",
+          "citations": [
+            "L1",
+            "L2"
+          ],
+          "conditional_outcomes": [
+            {
+              "citations": [
+                "L1",
+                "L2"
+              ],
+              "field": "items_complete",
+              "output": {
+                "eligible": false
+              },
+              "rules": [
+                "loan.no"
+              ],
+              "value": false
+            },
+            {
+              "citations": [
+                "L1",
+                "L2"
+              ],
+              "field": "items_complete",
+              "output": {
+                "eligible": true
+              },
+              "rules": [
+                "loan.yes"
+              ],
+              "value": true
+            }
+          ],
+          "confidence": 1.0,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "loan_eligible",
+          "missing": [
+            "items_complete"
+          ],
+          "output": null,
+          "reasons": [],
+          "status": "clarify",
+          "trace_id": "b5574150-8eca-4732-b7c5-b0d1703a9b6a",
+          "model_stages": []
+        }
+      },
+      "rag": {
+        "correct": false,
+        "evidence_complete": true,
+        "wrong_definitive": true,
+        "ms": 2955.0,
+        "answer": {
+          "status": "answered",
+          "output": {
+            "eligible": true
+          },
+          "citations": [
+            "L1"
+          ]
+        }
+      }
+    },
+    {
+      "id": "loan-contractor",
+      "slice": "eligibility",
+      "model": "equipment-loans:staging",
+      "digest": "04309bd206bbe163ba4e68c7158a40dbbec990aecde72f84c91d262bd771f3f2",
+      "rag": {
+        "correct": true,
+        "evidence_complete": false,
+        "wrong_definitive": false,
+        "ms": 3117.9,
+        "answer": {
+          "status": "answered",
+          "output": {
+            "eligible": true
+          },
+          "citations": [
+            "L1"
+          ]
+        }
+      },
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 21.3,
+        "answer": {
+          "answer": "Eligible: True  [L1, L2]",
+          "citations": [
+            "L1",
+            "L2"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 1.0,
+          "dialogue_act": "decision",
+          "facts": {},
+          "goal": "loan_eligible",
+          "missing": [],
+          "output": {
+            "eligible": true
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "e01bc1e7-d894-4f53-9340-2f3861789c83",
+          "model_stages": []
+        }
+      }
+    },
+    {
+      "id": "general-outage",
+      "slice": "policy_explanation",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 1317.6,
+        "answer": {
+          "answer": "For a verified portal outage, extend the notice window to 45 calendar days.  [E1]",
+          "citations": [
+            "E1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 0.3481,
+          "dialogue_act": "lookup",
+          "facts": {},
+          "goal": "knowledge_retrieval",
+          "missing": [],
+          "output": {
+            "answer": "For a verified portal outage, extend the notice window to 45 calendar days.  [E1]",
+            "passages": [
+              {
+                "expanded_via": null,
+                "id": "E1",
+                "rrf_score": 0.03227,
+                "score": 0.3481,
+                "summary": null,
+                "tags": [],
+                "title": null
+              }
+            ]
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "937a1f62-d5bc-40ea-88e7-734ec9ee561f",
+          "model_stages": [
+            "rag_expand"
+          ]
+        }
+      },
+      "rag": {
+        "correct": false,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 3445.1,
+        "answer": {
+          "status": "needs_evidence",
+          "output": null,
+          "citations": [
+            "E1",
+            "B1",
+            "F1"
+          ]
+        }
+      }
+    },
+    {
+      "id": "general-late",
+      "slice": "policy_explanation",
+      "model": "equipment-intake:staging",
+      "digest": "03d58866963d00ffcfd2f14e5f8986c3ca512002704bbbe5b42b8389418ae377",
+      "rag": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 3510.7,
+        "answer": {
+          "status": "answered",
+          "output": {
+            "answer": "Route notices outside the applicable window to a specialist."
+          },
+          "citations": [
+            "F1"
+          ]
+        }
+      },
+      "hybrid": {
+        "correct": true,
+        "evidence_complete": true,
+        "wrong_definitive": false,
+        "ms": 21.3,
+        "answer": {
+          "answer": "Route notices outside the applicable window to a specialist.  [F1]\n\nUse standard intake when the notice arrives within 30 calendar days of the incident.  [B1]",
+          "citations": [
+            "F1",
+            "B1"
+          ],
+          "conditional_outcomes": [],
+          "confidence": 0.6431,
+          "dialogue_act": "lookup",
+          "facts": {},
+          "goal": "knowledge_retrieval",
+          "missing": [],
+          "output": {
+            "answer": "Route notices outside the applicable window to a specialist.  [F1]\n\nUse standard intake when the notice arrives within 30 calendar days of the incident.  [B1]",
+            "passages": [
+              {
+                "expanded_via": null,
+                "id": "F1",
+                "rrf_score": 0.03252,
+                "score": 0.6431,
+                "summary": null,
+                "tags": [],
+                "title": null
+              },
+              {
+                "expanded_via": null,
+                "id": "B1",
+                "rrf_score": 0.03227,
+                "score": 0.5211,
+                "summary": null,
+                "tags": [],
+                "title": null
+              },
+              {
+                "expanded_via": null,
+                "id": "E1",
+                "rrf_score": 0.032,
+                "score": 0.4287,
+                "summary": null,
+                "tags": [],
+                "title": null
+              }
+            ]
+          },
+          "reasons": [],
+          "status": "answered",
+          "trace_id": "c11120c6-d754-418a-8802-c7c49f83317c",
+          "model_stages": []
+        }
+      }
+    }
+  ]
+}

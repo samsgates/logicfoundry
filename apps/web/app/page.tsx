@@ -814,7 +814,7 @@ export default function Home() {
                                 Fidelity gate:{" "}
                                 {proof.result.pipeline.thinking
                                   .fidelity_verified
-                                  ? "Verified ✓"
+                                  ? "Passed evidence checks"
                                   : "Fallback to LKM Composer"}
                               </small>
                             )}
@@ -833,6 +833,18 @@ export default function Home() {
                             )}
                           </div>
                         )}
+                      </div>
+                    )}
+                    {!!proof.result?.conditional_outcomes?.length && (
+                      <div className="pipecard">
+                        <b>What would change the decision?</b>
+                        {proof.result.conditional_outcomes.map((option: Row) => (
+                          <small key={JSON.stringify([option.field, option.value])}>
+                            If {option.field.replaceAll("_", " ")} = {JSON.stringify(option.value)},{" "}
+                            {Object.entries(option.output).map(([k, v]) => k + " = " + String(v)).join(", ")}
+                            {" [" + option.citations.join(", ") + "]"}
+                          </small>
+                        ))}
                       </div>
                     )}
                     <p className="meta">Execution trace</p>

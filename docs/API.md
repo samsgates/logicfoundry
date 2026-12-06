@@ -10,6 +10,14 @@ Every timed policy should specify its effective_date_field on the goal. Case obs
 
 Use POST /lkm/v1/retrieve with model, query, optional as_of and limit for source search. Results include text, block identifier, ranking score and an original locator. Source permissions are checked before top-k selection. A policy decision additionally checks the rule family's required evidence. The chat trace header links to /lkm/v1/proofs/{trace_id}. /lkm/v1/evidence/{id}?model={alias} resolves a source within a deployed model. Proof and evidence endpoints recheck permissions at read time.
 
+## Conditional decisions and structured replies
+
+An unresolved decision may include `conditional_outcomes`. Each entry contains a `field`, a possible `value`, the resulting `output`, and its supporting `rules` and `citations`. The top-level output remains null. The evaluator emits an entry only when the outcome holds across every admissible completion for that value. A large or unbounded value space, another decisive unknown, or an incomplete rule match can leave some or all options absent.
+
+For the equipment-intake fixture, 38 elapsed days and an unknown verified outage yield `needs_evidence`. A true observation supports the standard route and a false observation supports the specialist route. Neither option authorizes a write. Historical lookups respect inclusive start dates and exclusive end dates for evidence.
+
+For a typed decision, `response_format.type=json_schema` projects the computed result into the caller's schema. Absent optional fields are omitted. An unknown required value can be represented by null when the schema permits it. A schema that requires an unsupported value produces a client error. Clients can use `json_object` to receive the standard status, output, missing facts, citations and conditional outcomes.
+
 ## Chat and tools
 
 The supported Chat Completions profile covers text messages, n=1, auto/none tool choice, one function call per response and SSE streaming. Supply strictly matching registered function names and argument schemas. Unsupported options fail explicitly. Text instructions may request concise output, English or citations. Put domain behavior in the reviewed model. The session header X-LKM-Conversation-ID pins the revision and confirmed local state. An invocation ID pins a client-owned tool continuation even if its caller omits the session header.

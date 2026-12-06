@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Upload,
   FileText,
@@ -72,18 +72,28 @@ export default function Workbench({
   const models = space.models.filter((v) => v.project === project),
     builds = space.builds.filter((b) => b.model === mid),
     deploys = space.deployments.filter((v) => v.model === mid);
+  const loadGeneration = useRef(0);
+  const [loadingDraft, setLoadingDraft] = useState(true);
   async function reload() {
-    await refresh();
-    if (mid) {
+    const generation = ++loadGeneration.current;
+    setLoadingDraft(true);
+    try {
+      const workspace = await refresh();
+      if (!mid || generation !== loadGeneration.current) return;
       const [s, d] = await Promise.all([
         json(root + "/models/" + mid + "/sources"),
         json(root + "/models/" + mid + "/draft"),
       ]);
+      if (generation !== loadGeneration.current) return;
+      const available = workspace.builds.filter((build) => build.model === mid);
+      BI((selected) => available.some((build) => build.id === selected) ? selected : available[0]?.id || "");
       SS(s);
       D(d);
       R(pretty(d.draft));
       C(pretty(d.draft.examples));
       G(Object.keys(d.draft.goals)[0] || "");
+    } finally {
+      if (generation === loadGeneration.current) setLoadingDraft(false);
     }
   }
   useEffect(() => {
@@ -95,6 +105,7 @@ export default function Workbench({
     }
     BI(builds[0]?.id || "");
     AM(deploys[0]?.id || "");
+    return () => { loadGeneration.current += 1; };
   }, [mid, page]);
   async function run(fn: () => Promise<any>, update = false) {
     E("");
@@ -776,7 +787,7 @@ export default function Workbench({
             <div className="actions">
               <button
                 className="primary"
-                disabled={busy || !bid}
+                disabled={busy || loadingDraft || !bid || casejson.trim() === "[]"}
                 onClick={() =>
                   run(async () => {
                     const cs = await json(root + "/evaluation-sets", "POST", {

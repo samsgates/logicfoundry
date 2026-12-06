@@ -1,6 +1,10 @@
 # LogicFoundry
 
-Build a CPU-native Logical Knowledge Model from domain documents, review and test its decisions, and publish it behind an OpenAI-style API. The web workspace includes a conversational playground, source library, model studio, evaluation bench, release registry and operations screen. It starts in dark mode with a persistent light-theme switch.
+LogicFoundry turns domain policies into executable, versioned decisions on a CPU. Ask what a policy says to see cited evidence. Ask what to do with a case to apply its rules to the case facts, inspect the deciding rule, or find out which observation is still needed.
+
+For example, a notice arriving on day 38 sits between a 30-day window and a 45-day outage exception. LogicFoundry can show the standard and specialist outcomes conditional on a verified outage. It can then consult an authorized connector and record the resulting decision against the deployed model digest. A conventional retrieval-augmented assistant sends relevant passages to its language model to interpret. LogicFoundry adds a reviewed executable policy at the cost of encoding, testing, and maintaining that policy.
+
+See the [paired RAG comparison](docs/POLICY_COMPARISON.md) for the workload, results, and reproduction command.
 
 ## Launch the local workspace
 
@@ -31,8 +35,8 @@ make dev
 
 LogicFoundry pairs its deterministic Logical Knowledge Model (verified OKF v2, typed rule engine, hybrid BM25F + doc2query + TF-IDF retrieval, learned reranker, and Fidelity Gate) with a fast CPU Small Language Model (`THINKING_MODEL=Qwen3.5-0.8B` in `.env`) served locally via `llama.cpp`:
 
-- **Build time:** `DEEPSEEK_API_KEY` + `DEEPSEEK_MODEL` compiles documents into lossless, quote-anchored, fidelity-verified OKF v2 and optional Teacher paraphrases/questions.
-- **Runtime (100% local CPU):** `THINKING_MODEL` runs in a warm `llama-server` daemon (`127.0.0.1:8092`) with KV-cache reuse (`--cache-reuse 256`), barrier-safe thread budgeting (`--poll 0`), and `enable_thinking: false` by default (`auto` / `fast` / `deep` / `off` selectable per query or in the Playground). Every SLM response passes through a deterministic **Fidelity Gate** against LKM evidence so ungrounded numbers, dates, or decisions automatically fall back to the deterministic Composer.
+- **At build time**, an optional DeepSeek API call structures source documents and can propose training questions. The local compiler also accepts supported source patterns and native OKF. The authoring interface exposes source anchors and verification warnings.
+- **At runtime**, local Qwen can assist with intent, query expansion, and prose on retrieval answers. A typed result is rendered from the LKM. General policy questions recognized by the router quote compiled passages. Other generated responses have checks for material values and citation IDs. The proof inspector shows which stages ran.
 - **6-step Model Builder:** Open **Model Builder** in the sidebar to `Create → Knowledge (OKF) → Compile → Build → Playground → Export` (`.lkm` or OKF `.zip`), or serve any exported `.lkm` standalone via `.venv/bin/python -m logicfoundry.manage serve model.lkm --port 8095`.
 
 The developer profile uses SQLite and local content-addressed blobs. The Compose profile uses PostgreSQL, MinIO, separate control and runtime services, an asynchronous worker, and a durable fixture connector. Both use the same compiler, evaluator and public interfaces. The Node frontend on port 3000 proxies same-origin API calls. The local Python API on port 8090 also serves interactive OpenAPI documentation at /docs.

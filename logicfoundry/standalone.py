@@ -25,7 +25,7 @@ from .compose import (
     stream_chunks,
 )
 from .contracts import ChatRequest, Evaluate, Retrieve
-from .engine import evaluate, result
+from .engine import active_evidence, evaluate, result
 from .nlu import understand
 from .rank import DEFAULT_ANSWERABILITY_THRESHOLD
 from .runtime import _ensure_v2_extras, _extract_presentation, _match_why_not
@@ -52,7 +52,6 @@ def create_standalone_app(
     model, db, extras = unpack_bundle(raw, verify_signature=verify_signature)
     extras = _ensure_v2_extras(model, extras)
     name = model_name or path.stem
-    allowed = {b["id"] for b in model.get("blocks") or []}
 
     app = FastAPI(title=f"LogicFoundry Standalone LKM ({name})", version="2.0.0")
     sessions: dict[str, dict[str, Any]] = {}
@@ -109,6 +108,10 @@ def create_standalone_app(
 
     @app.post("/lkm/v1/retrieve")
     def retrieve_endpoint(b: Retrieve):
+        try:
+            allowed = active_evidence(model["blocks"], b.as_of)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Invalid policy date") from exc
         return {
             "digest": digest,
             "passages": retrieve(
@@ -166,7 +169,7 @@ def create_standalone_app(
                 model,
                 db,
                 nlu_info["effective_query"],
-                allowed,
+                active_evidence(model["blocks"]),
                 extras,
                 dialogue_act=dialogue_act,
                 k=5,
@@ -191,6 +194,7 @@ def create_standalone_app(
                     chosen,
                     dialogue_act=dialogue_act,
                     answer_bank=extras.get("answers"),
+                    policy_lookup=nlu_info.get("policy_lookup", False),
                     style=style,
                 )
                 frame, synth_meta = hybrid_synthesize(
@@ -247,9 +251,12 @@ def create_standalone_app(
         if slm_json_fulfilled:
             content = frame["text"]
         elif rf and rf.get("type") in ("json_object", "json_schema"):
-            content = realize_json_output(
-                frame, ans, nlu_info=nlu_info, facts=facts, response_format=rf
-            )
+            try:
+                content = realize_json_output(
+                    frame, ans, nlu_info=nlu_info, facts=facts, response_format=rf
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         else:
             content = frame["text"]
 

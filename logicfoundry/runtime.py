@@ -14,7 +14,7 @@ from .access import (
     itemlist,
     permit,
 )
-from .engine import evaluate, parse_query, result
+from .engine import active_evidence, evaluate, parse_query, result
 from .artifact import unpack, unpack_bundle, retrieve
 from .connectors import external
 from .contracts import Evaluate, Retrieve, ChatRequest
@@ -26,7 +26,7 @@ from .compose import (
     realize_json_output,
     stream_chunks,
 )
-from .nlu import train_nlu, understand
+from .nlu import _build_domain_vocab, train_nlu, understand
 from .rank import (
     DEFAULT_ANSWERABILITY_THRESHOLD,
     build_tfidf_index,
@@ -80,6 +80,10 @@ def _ensure_v2_extras(model, extras):
             "reranker",
             train_reranker(model.get("blocks", []), out["questions_by_block"], tfidf),
         )
+    if out["nlu"].get("version") == "nlu-v1.0":
+        vocab = dict(out["nlu"].get("vocab", {}))
+        vocab.update(_build_domain_vocab(model, {"graph": out.get("graph")}))
+        out["nlu"] = {**out["nlu"], "version": "nlu-v1.1", "vocab": vocab}
     return out
 
 
@@ -278,17 +282,31 @@ def run(p, b, res, extra=None, pinned=None, client_tools=(), call_tool=True):
             + ans["steps"]
             + [{"type": "conclusion", "output": ans["output"]}]
         )
-    if b.get("why_not") is not None and dependencies <= allowed:
-        from .engine import expression, Missing
+    if (
+        b.get("why_not") is not None
+        and dependencies <= allowed
+        and ans["status"] == "answered"
+    ):
+        from .engine import derive_case_facts, expression, Invalid, Missing
+
+        derived_facts = derive_case_facts(m, facts)
+        day = (policy_date or "")[:10]
 
         explanation = []
         for rule in m["rules"]:
             if rule["goal"] != goal or rule["then"] != b["why_not"]:
                 continue
+            if rule.get("valid_from", "") > day or (
+                rule.get("valid_to") and day >= rule["valid_to"]
+            ):
+                continue
             try:
-                holds = expression(rule["when"], facts, m["fields"])
+                holds = expression(rule["when"], derived_facts, m["fields"])
             except Missing as absent:
                 explanation.append({"rule": rule["rule_id"], "missing": absent.key})
+                continue
+            except Invalid:
+                explanation.append({"rule": rule["rule_id"], "unresolved": True})
                 continue
             explanation.append(
                 {
@@ -316,13 +334,7 @@ def search(req: Request, b: Retrieve):
     b = b.model_dump(exclude_none=True)
     p = principal(req)
     a, d, m, db, allowed, extras = resolve_bundle(p, b["model"])
-    day = (b.get("as_of") or __import__("datetime").date.today().isoformat())[:10]
-    allowed.intersection_update(
-        x["id"]
-        for x in m["blocks"]
-        if x.get("valid_from", "") <= day
-        and (not x.get("valid_to") or day < x["valid_to"])
-    )
+    allowed.intersection_update(active_evidence(m["blocks"], b.get("as_of")))
     return {
         "digest": d,
         "passages": retrieve(
@@ -772,14 +784,7 @@ def chat(req: Request, b: ChatRequest):
             composed_frame = compose_decision(ans, style=style)
         elif not goal:
             # Stage 2: CPU Hybrid RAG + optional SLM query expansion when borderline
-            day = __import__("datetime").date.today().isoformat()
-            valid_allowed = {
-                x["id"]
-                for x in m["blocks"]
-                if x["id"] in allowed
-                and x.get("valid_from", "") <= day
-                and (not x.get("valid_to") or day < x["valid_to"])
-            }
+            valid_allowed = allowed & active_evidence(m["blocks"])
             reranker = extras.get("reranker") or {}
             passages, rag_slm_meta = hybrid_retrieve_with_expansion(
                 m,
@@ -821,6 +826,7 @@ def chat(req: Request, b: ChatRequest):
                     chosen,
                     dialogue_act=dialogue_act,
                     answer_bank=extras.get("answers"),
+                    policy_lookup=nlu_info.get("policy_lookup", False),
                     style=style,
                 )
                 # Stage 3: Grounded Qwen3.5-0.8B synthesis + deterministic Fidelity Gate
@@ -847,6 +853,8 @@ def chat(req: Request, b: ChatRequest):
                     thinking_telemetry["thinking_trace"] = synth_meta.get("thinking_trace", "")
                     thinking_telemetry["cached"] = synth_meta.get("cached", False)
                     slm_json_fulfilled = bool(synth_meta.get("slm_json_fulfilled"))
+                elif synth_meta.get("skipped_reason"):
+                    thinking_telemetry["skipped_reason"] = synth_meta["skipped_reason"]
                 last_topic = chosen[0].get("title") or chosen[0]["id"]
                 ans = result(
                     "answered",
@@ -1002,39 +1010,6 @@ def chat(req: Request, b: ChatRequest):
             except Exception:
                 pass
 
-    body = {
-        "actor": p["actor"],
-        "project": a["project"],
-        "alias": a["id"],
-        "digest": d,
-        "case_id": cid,
-        "goal": goal,
-        "facts": facts,
-        "missing": ans.get("missing", []),
-        "last_topic": last_topic,
-        "last_entities": last_entities,
-        "expires": time.time() + 3600,
-    }
-    if not inv and requested_mode == "simulate":
-        body["facts"] = state.get("facts", {}) if state else {}
-        body["missing"] = state.get("missing", []) if state else []
-    conversation = put(
-        t,
-        "conversations",
-        body,
-        state["id"] if state else None,
-        state["rev"] if state else None,
-    )
-    headers = {
-        "X-LKM-Trace-ID": ans["trace_id"],
-        "X-LKM-Model-Digest": d,
-        "X-LKM-Conversation-ID": conversation["id"],
-        **(
-            {"X-LKM-Thinking-Model": thinking_telemetry["model"]}
-            if thinking_telemetry.get("stages")
-            else {}
-        ),
-    }
     tc = ans.get("tool_call")
     if tc:
         rendered_content = None
@@ -1052,9 +1027,56 @@ def chat(req: Request, b: ChatRequest):
         rendered_content = (
             composed_frame["text"]
             if composed_frame
-            else render(ans, facts=facts, templates=extras.get("templates"), style=style)
+            else render(
+                ans, facts=facts, templates=extras.get("templates"), style=style
+            )
         )
 
+    body = {
+        "actor": p["actor"],
+        "project": a["project"],
+        "alias": a["id"],
+        "digest": d,
+        "case_id": cid,
+        "goal": goal,
+        "facts": facts,
+        "missing": ans.get("missing", []),
+        "last_topic": last_topic,
+        "last_entities": last_entities,
+        "expires": time.time() + 3600,
+    }
+    if not inv and requested_mode == "simulate":
+        original = state or {}
+        for key, default in (
+            ("case_id", None),
+            ("goal", None),
+            ("facts", {}),
+            ("missing", []),
+            ("last_topic", None),
+            ("last_entities", []),
+        ):
+            body[key] = original.get(key, default)
+    elif nlu_info and nlu_info.get("policy_lookup") and state and state.get("case_id"):
+        for key in ("case_id", "goal", "facts", "missing"):
+            body[key] = state.get(key)
+
+    conversation = put(
+        t,
+        "conversations",
+        body,
+        state["id"] if state else None,
+        state["rev"] if state else None,
+    )
+    headers = {
+        "X-LKM-Trace-ID": ans["trace_id"],
+        "X-LKM-Model-Digest": d,
+        "X-LKM-Conversation-ID": conversation["id"],
+        **(
+            {"X-LKM-Thinking-Model": thinking_telemetry["model"]}
+            if thinking_telemetry.get("stages")
+            else {}
+        ),
+    }
     msg = {"role": "assistant", "content": rendered_content}
     if tc:
         msg["tool_calls"] = [tc]

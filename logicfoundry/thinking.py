@@ -14,12 +14,13 @@ Key CPU latency & safety invariants:
 4. Confidence-gated tiering: deterministic CPU NLU/RAG runs first (<5ms); SLM is
    called only when it adds intelligence (ambiguous NLU, borderline RAG, synthesis).
 5. Post-generation deterministic Fidelity Gate verifies every number, date, ID, and
-   authoritative decision value against the LKM context — zero hallucinations.
+   selected decision values against the LKM context.
 6. Graceful zero-error fallback to pure deterministic LKM when llama-server is off.
 """
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
@@ -38,7 +39,8 @@ from typing import Any, Iterator
 
 import httpx
 
-from .okf import _env_or_dotenv, _extract_factual_tokens, _normalize_number_text
+from .okf import _env_or_dotenv, _normalize_number_text
+from .compose import validate_response_schema
 from .storage import BASE
 
 DEFAULT_THINKING_MODEL = "Qwen3.5-0.8B"
@@ -412,6 +414,35 @@ def strip_thinking_tags(text: str) -> tuple[str, str]:
     return clean, "\n".join(traces)
 
 
+_VALUE = re.compile(
+    r"(?<![\w.])(?:[a-z]+-\d+|\d{4}-\d{2}-\d{2}|[$€£₹]?-?\d+(?:[.,]\d+)*(?:\s?%)?)(?!\w)"
+)
+
+
+def _material_values(text: str) -> set[str]:
+    return {
+        token.replace(" ", "") for token in _VALUE.findall(_normalize_number_text(text))
+    }
+
+
+def _check_quantitative_sentences(text: str, passages: list[dict[str, Any]]) -> bool:
+    # When the prompt offers competing quantitative clauses, preserve whole
+    # sentences and their conditions. Fall back on uncertain paraphrases.
+    source_sentences = set()
+    for passage in passages[:3]:
+        body = str(passage.get("text") or passage.get("summary") or "")[:360]
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", body):
+            source_sentences.add(sentence.strip().casefold().rstrip(".!?"))
+    if len(_material_values(" ".join(source_sentences))) <= 1:
+        return True
+    prose = re.sub(r"\[[^\]\n]+\]", "", text)
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", prose):
+        claim = sentence.strip().casefold().rstrip(".!?").strip()
+        if _material_values(claim) and claim not in source_sentences:
+            return False
+    return True
+
+
 def verify_slm_output(
     slm_text: str,
     context_text: str,
@@ -420,53 +451,50 @@ def verify_slm_output(
     expected_output: dict[str, Any] | None = None,
     required_citations: list[str] | None = None,
 ) -> tuple[bool, str, list[str]]:
-    """Deterministic Fidelity Gate: catches any hallucinated number/date/ID or contradicted rule output."""
+    """Check material tokens and citation IDs against the supplied evidence."""
     clean = (slm_text or "").strip()
     if not clean:
         return False, "", ["Empty SLM output"]
 
     violations: list[str] = []
 
-    # 1. Verify every material number/date/percentage/ID in SLM output exists in context or user query
-    allowed_corpus = _normalize_number_text(context_text + "\n" + user_query)
-    allowed_upper = (context_text + "\n" + user_query).upper()
-    allowed_nums = set(re.findall(r"\d+(?:\.\d+)?", allowed_corpus))
+    # User questions can contain guesses. Only the supplied evidence and evaluated
+    # facts can support a generated value. Match complete tokens, including units.
+    allowed_ids = set(required_citations or [])
+    cited_ids: set[str] = set()
 
-    # Ignore bracketed citation tokens like [B1] or [s-okf-1] when scanning factual tokens
-    text_no_cites = re.sub(r"\[[^\]]{1,60}\]", " ", clean)
-    factual = _extract_factual_tokens(text_no_cites)
-    for tok in sorted(factual):
-        bare = tok.rstrip("%")
-        if re.fullmatch(r"[A-Z]{1,6}-\d+", tok):
-            if tok not in allowed_upper:
-                violations.append(f"Ungrounded identifier '{tok}'")
-        elif tok in allowed_corpus or bare in allowed_nums:
-            continue
-        elif bare.endswith(".0") and bare[:-2] in allowed_nums:
-            continue
-        else:
-            violations.append(f"Ungrounded value '{tok}'")
+    def strip_marker(match: re.Match[str]) -> str:
+        tokens = {part.strip() for part in match[1].split(",")}
+        if tokens <= allowed_ids:
+            cited_ids.update(tokens)
+            return " "
+        if any(re.fullmatch(r"[\w.-]*[A-Za-z][\w.-]*", token) for token in tokens):
+            violations.append("Unknown source citation " + match[0])
+        return match[0]
 
-    # 2. If an authoritative LKM decision output was computed, ensure the SLM didn't contradict it!
+    without_cites = re.sub(r"\[([^\[\]\n]{1,180})\]", strip_marker, clean)
+    corpus = re.sub(r"(?m)^\[[^\]\n]+\]", "", context_text)
+    for tok in sorted(_material_values(without_cites) - _material_values(corpus)):
+        violations.append(f"Ungrounded value '{tok}'")
+
     if isinstance(expected_output, dict):
-        low_clean = clean.lower()
-        for k, v in expected_output.items():
-            if k in ("passages", "answer"):
-                continue
-            if isinstance(v, (str, int, float)) and not isinstance(v, bool):
-                sv = str(v).strip().lower()
-                if len(sv) >= 2 and sv not in low_clean:
-                    violations.append(f"Missing authoritative decision value '{v}' for '{k}'")
+        low_clean = clean.casefold()
+        for k, value in expected_output.items():
+            if k not in ("passages", "answer") and isinstance(
+                value, (str, bool, int, float)
+            ):
+                if str(value).casefold() not in low_clean:
+                    violations.append(
+                        f"Missing authoritative decision value '{value}' for '{k}'"
+                    )
 
     if violations:
         return False, clean, violations
 
     # 3. Guarantee authoritative citation markers appear on the grounded answer
     cites = [c for c in dict.fromkeys(required_citations or []) if c]
-    if cites:
-        present = any(c in clean for c in cites)
-        if not present:
-            clean = clean.rstrip() + "  [" + ", ".join(cites) + "]"
+    if cites and not cited_ids:
+        clean = clean.rstrip() + "  [" + ", ".join(cites) + "]"
 
     return True, clean, []
 
@@ -484,6 +512,14 @@ class ThinkingEngine:
         self._server_model: str = ""
         self._cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._cache_max = 128
+
+    def close(self) -> None:
+        with self._lock:
+            if self._client is not None:
+                self._client.close()
+                self._client = None
+            self._healthy = False
+            self._health_checked_at = 0.0
 
     @property
     def url(self) -> str:
@@ -825,10 +861,12 @@ class ThinkingEngine:
             style=style,
         )
 
+        shown_ids = [p["id"] for p in (passages or [])[:3]]
+        grounded_citations = [c for c in citations or [] if c in shown_ids] or shown_ids
         # Check LRU response cache (instant <1ms repeat answers!)
         rf_sig = json.dumps(response_format, sort_keys=True) if response_format else ""
         ckey = hashlib.sha256(
-            f"{cache_key_prefix}|{query.strip().lower()}|{context_text}|{style}|{effort}|{rf_sig}".encode()
+            f"{cache_key_prefix}|{query.strip().lower()}|{context_text}|{grounded_citations}|{dialogue_act}|{style}|{effort}|{rf_sig}".encode()
         ).hexdigest()
         with self._lock:
             cached = self._cache.get(ckey)
@@ -857,11 +895,14 @@ class ThinkingEngine:
         if response_format and response_format.get("type") in ("json_object", "json_schema"):
             try:
                 parsed = json.loads(res["text"])
+                if response_format.get("type") == "json_schema":
+                    validate_response_schema(parsed, response_format)
                 verified, _, violations = verify_slm_output(
                     json.dumps(parsed, ensure_ascii=False),
                     context_text,
                     user_query=query,
                     expected_output=decision,
+                    required_citations=grounded_citations,
                 )
                 out = {
                     "text": json.dumps(parsed, ensure_ascii=False, sort_keys=True),
@@ -888,8 +929,17 @@ class ThinkingEngine:
                 context_text,
                 user_query=query,
                 expected_output=decision,
-                required_citations=citations,
+                required_citations=grounded_citations,
             )
+            if (
+                verified
+                and passages
+                and not _check_quantitative_sentences(cleaned, passages)
+            ):
+                verified = False
+                violations.append(
+                    "Quantitative claim does not preserve a complete source sentence"
+                )
             out = {
                 "text": cleaned,
                 "verified": verified,
@@ -942,6 +992,7 @@ class ThinkingEngine:
 
 # Singleton engine instance shared across runtime requests
 ENGINE = ThinkingEngine()
+atexit.register(ENGINE.close)
 
 
 def hybrid_nlu_assist(
@@ -963,6 +1014,8 @@ def hybrid_nlu_assist(
         for gid, g in (model.get("goals") or {}).items()
         if not g.get("auto_okf") and g.get("kind", "decision") == "decision"
     ]
+    if nlu_info.get("policy_lookup"):
+        return nlu_info, meta
     needs_assist = nlu_info.get("route") == "clarify_goal" or (
         nlu_info.get("route") == "retrieval"
         and bool(primary_decision_goals)
@@ -986,11 +1039,20 @@ def hybrid_nlu_assist(
     updated = dict(nlu_info)
     # Validate any SLM-extracted slots strictly against engine.normalize
     from .engine import normalize
+    from .nlu import extract_slots
 
+    grounded_slots = extract_slots(model, query)
     valid_new_slots: dict[str, Any] = {}
     for k, v in (parsed.get("slots") or {}).items():
         spec = (model.get("fields") or {}).get(k)
-        if not spec or spec.get("authority") == "connector":
+        if (
+            not spec
+            or spec.get("authority") == "connector"
+            or "derive" in spec
+            or k in updated.get("facts", {})
+            or k not in grounded_slots
+            or grounded_slots[k] != v
+        ):
             continue
         try:
             normalize(v, spec)
@@ -1147,27 +1209,15 @@ def hybrid_synthesize(
     if effort == "off" or not meta["live"]:
         return composed_frame, meta
 
-    # Fast-path: keep terse deterministic decisions/authored definitions ultra-fast unless deep mode or complex act
+    if composed_frame.get("frame") == "policy_evidence":
+        meta["skipped_reason"] = "verbatim_policy_evidence"
+        return composed_frame, meta
+
+    # Typed decisions and authored reference answers are final, including in deep
+    # and schema modes. A paraphrase could reverse a boolean or swap an exception.
     if is_decision_goal:
-        has_kv = bool(re.search(r"\b[a-z_]+\s*=\s*[\w.:$-]+", query, re.I))
-        has_authored_desc = isinstance(decision, dict) and bool(
-            decision.get("description") or decision.get("answer")
-        )
-        want_slm_on_decision = (
-            effort == "deep"
-            or (
-                not has_kv
-                and not has_authored_desc
-                and dialogue_act in ("why", "compare", "yes_no")
-            )
-            or (
-                isinstance(response_format, dict)
-                and response_format.get("type") == "json_schema"
-            )
-        )
-        if not want_slm_on_decision:
-            meta["skipped_reason"] = "deterministic_fast_path"
-            return composed_frame, meta
+        meta["skipped_reason"] = "authoritative_lkm_result"
+        return composed_frame, meta
 
     slm_rf = (
         response_format

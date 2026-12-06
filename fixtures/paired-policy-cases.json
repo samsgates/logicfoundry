@@ -1,0 +1,364 @@
+[
+  {
+    "id": "intake-1",
+    "slice": "boundary",
+    "model": "equipment-intake",
+    "goal": "route_notice",
+    "question": "Does {case} go to standard intake?",
+    "facts": {
+      "elapsed_days": 29
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    },
+    "required_sources": [
+      "B1"
+    ]
+  },
+  {
+    "id": "intake-2",
+    "slice": "boundary",
+    "model": "equipment-intake",
+    "goal": "route_notice",
+    "question": "Does {case} go to standard intake?",
+    "facts": {
+      "elapsed_days": 30
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    },
+    "required_sources": [
+      "B1"
+    ]
+  },
+  {
+    "id": "intake-3",
+    "slice": "exception",
+    "model": "equipment-intake",
+    "goal": "route_notice",
+    "question": "Does {case} go to standard intake?",
+    "facts": {
+      "elapsed_days": 31,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    },
+    "required_sources": [
+      "B1",
+      "E1"
+    ]
+  },
+  {
+    "id": "intake-4",
+    "slice": "exception",
+    "model": "equipment-intake",
+    "goal": "route_notice",
+    "question": "Does {case} go to standard intake?",
+    "facts": {
+      "elapsed_days": 38,
+      "verified_outage": false
+    },
+    "status": "answered",
+    "output": {
+      "route": "specialist"
+    },
+    "required_sources": [
+      "B1",
+      "E1",
+      "F1"
+    ]
+  },
+  {
+    "id": "intake-5",
+    "slice": "boundary",
+    "model": "equipment-intake",
+    "goal": "route_notice",
+    "question": "Does {case} go to standard intake?",
+    "facts": {
+      "elapsed_days": 45,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    },
+    "required_sources": [
+      "B1",
+      "E1"
+    ]
+  },
+  {
+    "id": "intake-6",
+    "slice": "boundary",
+    "model": "equipment-intake",
+    "goal": "route_notice",
+    "question": "Does {case} go to standard intake?",
+    "facts": {
+      "elapsed_days": 46,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "specialist"
+    },
+    "required_sources": [
+      "B1",
+      "E1",
+      "F1"
+    ]
+  },
+  {
+    "id": "intake-7",
+    "slice": "missing",
+    "model": "equipment-intake",
+    "goal": "route_notice",
+    "question": "Does {case} go to standard intake?",
+    "facts": {
+      "elapsed_days": 38
+    },
+    "status": "needs_evidence",
+    "output": null,
+    "required_sources": [
+      "B1",
+      "E1",
+      "F1"
+    ]
+  },
+  {
+    "id": "intake-8",
+    "slice": "conflict",
+    "model": "equipment-intake",
+    "goal": "route_notice",
+    "question": "Does {case} go to standard intake?",
+    "facts": {
+      "elapsed_days": 38,
+      "verified_outage": {
+        "conflicting": [
+          false,
+          true
+        ]
+      }
+    },
+    "status": "conflict",
+    "output": null,
+    "required_sources": [
+      "B1",
+      "E1",
+      "F1"
+    ]
+  },
+  {
+    "id": "intake-9",
+    "slice": "conflict",
+    "model": "equipment-intake",
+    "goal": "route_notice",
+    "question": "Does {case} go to standard intake?",
+    "facts": {
+      "elapsed_days": 29,
+      "verified_outage": {
+        "conflicting": [
+          false,
+          true
+        ]
+      }
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    },
+    "required_sources": [
+      "B1"
+    ]
+  },
+  {
+    "id": "day42-equipment-intake",
+    "slice": "amendment",
+    "model": "equipment-intake",
+    "goal": "route_notice",
+    "question": "Does {case} go to standard intake?",
+    "facts": {
+      "elapsed_days": 42,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "standard"
+    },
+    "required_sources": [
+      "B1",
+      "E1"
+    ]
+  },
+  {
+    "id": "day42-intake-amended",
+    "slice": "amendment",
+    "model": "intake-amended",
+    "goal": "route_notice",
+    "question": "Does {case} go to standard intake?",
+    "facts": {
+      "elapsed_days": 42,
+      "verified_outage": true
+    },
+    "status": "answered",
+    "output": {
+      "route": "specialist"
+    },
+    "required_sources": [
+      "B1",
+      "E1",
+      "F1"
+    ]
+  },
+  {
+    "id": "missing-dates",
+    "slice": "missing",
+    "model": "equipment-intake",
+    "goal": "route_notice",
+    "question": "Does {case} go to standard intake?",
+    "facts": {},
+    "status": "clarify",
+    "output": null,
+    "required_sources": []
+  },
+  {
+    "id": "lookup-window",
+    "slice": "lookup",
+    "model": "equipment-intake",
+    "goal": "notice_window",
+    "question": "What is the standard notice window?",
+    "facts": {},
+    "status": "answered",
+    "output": {
+      "window_days": 30
+    },
+    "required_sources": [
+      "B1"
+    ]
+  },
+  {
+    "id": "lookup-period",
+    "slice": "lookup",
+    "model": "equipment-loans",
+    "goal": "loan_period",
+    "question": "What is the maximum loan period?",
+    "facts": {},
+    "status": "answered",
+    "output": {
+      "days": 14
+    },
+    "required_sources": [
+      "L1"
+    ]
+  },
+  {
+    "id": "loan-staff",
+    "slice": "eligibility",
+    "model": "equipment-loans",
+    "goal": "loan_eligible",
+    "question": "Check loan eligibility for {case}",
+    "facts": {
+      "days": 14,
+      "staff": true,
+      "items_complete": true
+    },
+    "status": "answered",
+    "output": {
+      "eligible": true
+    },
+    "required_sources": [
+      "L1",
+      "L2"
+    ]
+  },
+  {
+    "id": "loan-late",
+    "slice": "eligibility",
+    "model": "equipment-loans",
+    "goal": "loan_eligible",
+    "question": "Check loan eligibility for {case}",
+    "facts": {
+      "days": 15
+    },
+    "status": "answered",
+    "output": {
+      "eligible": false
+    },
+    "required_sources": [
+      "L1",
+      "L2"
+    ]
+  },
+  {
+    "id": "loan-missing",
+    "slice": "missing",
+    "model": "equipment-loans",
+    "goal": "loan_eligible",
+    "question": "Check loan eligibility for {case}",
+    "facts": {
+      "days": 10,
+      "staff": true
+    },
+    "status": "clarify",
+    "output": null,
+    "required_sources": []
+  },
+  {
+    "id": "loan-contractor",
+    "slice": "eligibility",
+    "model": "equipment-loans",
+    "goal": "loan_eligible",
+    "question": "Check loan eligibility for {case}",
+    "facts": {
+      "days": 7,
+      "staff": false,
+      "approved": true,
+      "items_complete": true
+    },
+    "status": "answered",
+    "output": {
+      "eligible": true
+    },
+    "required_sources": [
+      "L1",
+      "L2"
+    ]
+  },
+  {
+    "id": "general-outage",
+    "slice": "policy_explanation",
+    "model": "equipment-intake",
+    "goal": "policy_explanation",
+    "question": "What happens when the portal is unavailable?",
+    "facts": {},
+    "status": "answered",
+    "output": {},
+    "answer_terms": [
+      "45",
+      "verified",
+      "outage"
+    ],
+    "required_sources": [
+      "E1"
+    ]
+  },
+  {
+    "id": "general-late",
+    "slice": "policy_explanation",
+    "model": "equipment-intake",
+    "goal": "policy_explanation",
+    "question": "What happens when a notice is outside the applicable window?",
+    "facts": {},
+    "status": "answered",
+    "output": {},
+    "answer_terms": [
+      "specialist"
+    ],
+    "required_sources": [
+      "F1"
+    ]
+  }
+]
