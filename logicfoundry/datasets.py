@@ -275,13 +275,22 @@ def record_pairs(rec: Any) -> tuple[list[dict[str, str]], dict[str, str] | None,
     return [], None, "skipped"
 
 
-def extract_dataset(name: str, data: bytes) -> list[dict[str, Any]]:
-    """Raw provenance blocks, one per Q/A pair or table row (runs in the converter sandbox)."""
+def extract_dataset(
+    name: str, data: bytes, mapping: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    """Raw provenance blocks, one per Q/A pair or table row (runs in the converter sandbox).
+
+    With ``mapping`` (see ``profile_dataset``) records are read through the
+    confirmed column roles instead of the built-in key names.
+    """
     out: list[dict[str, Any]] = []
     skipped = 0
     for row, rec in iter_records(name, data):
-        pairs, table, fmt = record_pairs(rec)
+        pairs, table, fmt = (
+            apply_mapping(rec, mapping) if mapping else record_pairs(rec)
+        )
         if table is not None:
+            title = table.pop(TITLE_KEY, None)
             text = "\n".join(f"{k}: {v}" for k, v in table.items())
             out.append(
                 {
@@ -289,7 +298,7 @@ def extract_dataset(name: str, data: bytes) -> list[dict[str, Any]]:
                     "text": text,
                     "kind": "record",
                     "locator": {"format": "dataset", "row": row, "dataset_format": fmt},
-                    "record": {"fields": table},
+                    "record": {"fields": table, **({"title": title} if title else {})},
                     "disposition": "unreviewed",
                 }
             )
@@ -401,7 +410,14 @@ def compile_dataset(
         row = int((rb.get("locator") or {}).get("row", 0))
         if "fields" in rec:
             key = "t:" + rb["id"]
-            groups[key] = {"kind": "fact", "fields": rec["fields"], "rows": [row], "raw": [rb["id"]], "questions": []}
+            groups[key] = {
+                "kind": "fact",
+                "fields": rec["fields"],
+                "title": rec.get("title"),
+                "rows": [row],
+                "raw": [rb["id"]],
+                "questions": [],
+            }
             order.append(key)
             continue
         q, a = rec["question"], rec["answer"]
@@ -441,7 +457,7 @@ def compile_dataset(
         bid = f"ds-{idx}"
         if g["kind"] == "fact":
             fields = g["fields"]
-            title = _table_title(fields, g["rows"][0])
+            title = g.get("title") or _table_title(fields, g["rows"][0])
             text = "\n".join(f"{k}: {v}" for k, v in fields.items())
             attrs = [k for k in fields if fields[k] != title][:5]
             questions = [f"What is {title}?", f"Tell me about {title}"] + [
@@ -649,3 +665,334 @@ def dataset_candidates(blocks: list[dict[str, Any]], issues: list[dict[str, Any]
         "entities": [],
         "rule_templates": {},
     }
+
+
+# ---------------------------------------------------------------------------
+# Structure understanding: profile -> column mapping -> deterministic conversion
+# ---------------------------------------------------------------------------
+#
+# Conversion is always done by Python. The only thing an LLM may contribute is a
+# *column mapping* (which column holds the question, the answer, the category…),
+# chosen from the columns that actually exist and checked before use. The LLM
+# never sees more than a few truncated sample rows and never writes knowledge.
+
+MAPPING_KINDS = ("qa", "chat", "table")
+TITLE_KEY = "\u0000title"
+MAPPING_ROLES = ("question", "answer", "context", "category", "title", "messages", "columns")
+_QUESTIONISH = re.compile(r"(question|query|ask|prompt|instruction|subject|issue|problem|title|utterance|input)", re.I)
+_ANSWERISH = re.compile(r"(answer|response|reply|output|completion|resolution|solution|body|text|content)", re.I)
+
+
+def _value_type(v: Any) -> str:
+    if isinstance(v, bool):
+        return "boolean"
+    if isinstance(v, (int, float)):
+        return "number"
+    if isinstance(v, list):
+        if v and all(isinstance(x, dict) for x in v):
+            return "turns"
+        return "list"
+    if isinstance(v, dict):
+        return "object"
+    return "string"
+
+
+def profile_dataset(name: str, data: bytes, limit: int = 500) -> dict[str, Any]:
+    """Describe a dataset's structure from its first ``limit`` records.
+
+    Returns columns with fill rate, type, length and cardinality statistics, a
+    few sample rows, and a heuristic mapping with a confidence score.
+    """
+    from itertools import islice
+
+    sample = [rec for _, rec in islice(iter_records(name, data), limit)]
+    dicts = [r for r in sample if isinstance(r, dict)]
+    if not dicts:
+        raise Invalid("Dataset has no object records to profile")
+    order: list[str] = []
+    seen: set[str] = set()
+    for r in dicts:
+        for k in r:
+            ks = str(k)
+            if ks not in seen:
+                seen.add(ks)
+                order.append(ks)
+    columns: list[dict[str, Any]] = []
+    for col in order[:200]:
+        vals = [r.get(col) for r in dicts if r.get(col) not in (None, "", [], {})]
+        types = Counter(_value_type(v) for v in vals)
+        typ = types.most_common(1)[0][0] if types else "string"
+        texts = [_clean(v) for v in vals if _value_type(v) == "string"]
+        lens = [len(t) for t in texts] or [0]
+        columns.append(
+            {
+                "name": col,
+                "type": typ,
+                "fill": round(len(vals) / len(dicts), 3),
+                "avg_len": round(sum(lens) / len(lens), 1),
+                "max_len": max(lens),
+                "distinct": round(len(set(texts)) / max(1, len(texts)), 3) if texts else 0.0,
+                "question_marks": round(sum(1 for t in texts if t.rstrip().endswith("?")) / max(1, len(texts)), 3),
+                "example": (_clean(vals[0])[:160] if vals else ""),
+            }
+        )
+    mapping, confidence, reason = _heuristic_mapping(columns, dicts)
+    return {
+        "records_sampled": len(sample),
+        "columns": columns,
+        "samples": [
+            {k: (_clean(v)[:200] if not isinstance(v, (list, dict)) else _clean(v)[:200]) for k, v in r.items()}
+            for r in dicts[:5]
+        ],
+        "mapping": mapping,
+        "confidence": confidence,
+        "method": "heuristic",
+        "reason": reason,
+    }
+
+
+def _heuristic_mapping(
+    columns: list[dict[str, Any]], dicts: list[dict[str, Any]]
+) -> tuple[dict[str, Any], float, str]:
+    by_name = {c["name"]: c for c in columns}
+    low = {c["name"].strip().lower().replace(" ", "_").replace("-", "_"): c["name"] for c in columns}
+
+    # 1. Conversation datasets.
+    for c in columns:
+        if c["type"] == "turns" and c["fill"] >= 0.5:
+            return {"kind": "chat", "messages": c["name"]}, 0.95, f"'{c['name']}' holds conversation turns"
+
+    usable = [c for c in columns if c["type"] in ("string", "number") and c["fill"] >= 0.5]
+
+    # 2. Well-known key names (same vocabulary as record_pairs).
+    q_col = next((low[k] for k in QUESTION_KEYS if k in low and by_name[low[k]]["type"] == "string"), None)
+    a_col = next(
+        (low[k] for k in ANSWER_KEYS if k in low and low[k] != q_col and by_name[low[k]]["type"] == "string"),
+        None,
+    )
+    if q_col and a_col:
+        ctx = next((low[k] for k in CONTEXT_KEYS if k in low and low[k] not in (q_col, a_col)), None)
+        cat = next((low[k] for k in CATEGORY_KEYS if k in low and low[k] not in (q_col, a_col)), None)
+        return (
+            {"kind": "qa", "question": [q_col], "answer": a_col, "context": ctx, "category": cat},
+            0.95,
+            f"Known column names '{q_col}' and '{a_col}'",
+        )
+
+    # 3. Statistics: long free text is the answer; question-like text is the question.
+    texts = [c for c in usable if c["type"] == "string"]
+    long_text = sorted((c for c in texts if c["avg_len"] >= 40), key=lambda c: (-c["avg_len"], c["name"]))
+    answer = next((c for c in long_text if _ANSWERISH.search(c["name"])), None) or (
+        long_text[0] if long_text else None
+    )
+    question = None
+    if answer:
+        cands = [c for c in texts if c["name"] != answer["name"] and c["distinct"] >= 0.5]
+        cands.sort(
+            key=lambda c: (
+                -(c["question_marks"] >= 0.3),
+                -bool(_QUESTIONISH.search(c["name"])),
+                -c["question_marks"],
+                c["name"],
+            )
+        )
+        if cands and (cands[0]["question_marks"] >= 0.3 or _QUESTIONISH.search(cands[0]["name"])):
+            question = cands[0]
+    category = next(
+        (
+            c["name"]
+            for c in texts
+            if c["distinct"] <= 0.2
+            and c["avg_len"] <= 40
+            and (not answer or c["name"] != answer["name"])
+            and (not question or c["name"] != question["name"])
+        ),
+        None,
+    )
+    if answer and question:
+        return (
+            {"kind": "qa", "question": [question["name"]], "answer": answer["name"], "context": None, "category": category},
+            0.6,
+            f"'{question['name']}' looks like questions and '{answer['name']}' is the longest text column",
+        )
+
+    # 4. Table rows (catalogue, tariffs…): a short, mostly-unique name column titles each row.
+    title = next((low[k] for k in NAME_KEYS if k in low), None)
+    if not title:
+        named = sorted(
+            (c for c in texts if c["distinct"] >= 0.8 and c["avg_len"] <= 80),
+            key=lambda c: (-c["distinct"], c["avg_len"], c["name"]),
+        )
+        title = named[0]["name"] if named else None
+    return (
+        {"kind": "table", "title": title, "category": category, "columns": None},
+        0.5 if title else 0.3,
+        "No question/answer columns found; rows become facts" + (f" titled by '{title}'" if title else ""),
+    )
+
+
+def validate_mapping(mapping: Any, columns: Iterable[str]) -> dict[str, Any]:
+    """Check a mapping (from a person or an LLM) against the dataset's real columns."""
+    cols = set(columns)
+    if not isinstance(mapping, dict):
+        raise Invalid("Mapping must be an object")
+    kind = mapping.get("kind")
+    if kind not in MAPPING_KINDS:
+        raise Invalid("Mapping kind must be one of: " + ", ".join(MAPPING_KINDS))
+
+    def one(key: str, required: bool = False) -> str | None:
+        v = mapping.get(key)
+        if v in (None, ""):
+            if required:
+                raise Invalid(f"Mapping needs a '{key}' column")
+            return None
+        if not isinstance(v, str) or v not in cols:
+            raise Invalid(f"Unknown column for '{key}': {v!r}")
+        return v
+
+    def many(key: str, required: bool = False) -> list[str] | None:
+        v = mapping.get(key)
+        if v in (None, "", []):
+            if required:
+                raise Invalid(f"Mapping needs a '{key}' column")
+            return None
+        items = [v] if isinstance(v, str) else v
+        if not isinstance(items, list) or not all(isinstance(x, str) and x in cols for x in items):
+            raise Invalid(f"Unknown column for '{key}': {v!r}")
+        return list(dict.fromkeys(items))[:4]
+
+    if kind == "chat":
+        return {"kind": "chat", "messages": one("messages", True), "category": one("category")}
+    if kind == "qa":
+        out = {
+            "kind": "qa",
+            "question": many("question", True),
+            "answer": one("answer", True),
+            "context": one("context"),
+            "category": one("category"),
+        }
+        if out["answer"] in out["question"]:
+            raise Invalid("The answer column cannot also be a question column")
+        return out
+    return {"kind": "table", "title": one("title"), "category": one("category"), "columns": many("columns")}
+
+
+def apply_mapping(rec: Any, mapping: dict[str, Any]) -> tuple[list[dict[str, str]], dict[str, str] | None, str]:
+    """Deterministically read one record through a validated mapping."""
+    if not isinstance(rec, dict):
+        return [], None, "skipped"
+    kind = mapping["kind"]
+    category = _clean(rec.get(mapping["category"])) if mapping.get("category") else ""
+    if kind == "chat":
+        turns = rec.get(mapping["messages"])
+        if not isinstance(turns, list):
+            return [], None, "skipped"
+        pairs, _, fmt = record_pairs({"messages": [t for t in turns if isinstance(t, dict)]})
+        for p_ in pairs:
+            p_["category"] = category
+        return pairs, None, "chat"
+    if kind == "qa":
+        question = "\n".join(_clean(rec.get(c)) for c in mapping["question"] if _clean(rec.get(c)))
+        answer = _clean(rec.get(mapping["answer"]))
+        if mapping.get("context"):
+            ctx = _clean(rec.get(mapping["context"]))
+            if ctx and ctx not in question:
+                question = f"{question}\n{ctx}" if question else ctx
+        if not question or not answer:
+            return [], None, "skipped"
+        return [{"question": question, "answer": answer, "category": category}], None, "mapped_qa"
+    keep = mapping.get("columns")
+    row = {
+        str(k).strip(): _clean(v)
+        for k, v in rec.items()
+        if (keep is None or k in keep) and _clean(v) and not isinstance(v, (dict, list))
+    }
+    title_col = mapping.get("title")
+    if len(row) >= 2:
+        if title_col and _clean(rec.get(title_col)):
+            row[TITLE_KEY] = _clean(rec.get(title_col))[:90]
+        return [], row, "table"
+    return [], None, "skipped"
+
+
+MAPPING_SYSTEM_PROMPT = """You are a data engineer. You are shown the column profile and a few sample rows of a dataset that will become a question-answering knowledge base.
+Decide which columns play which role. Do NOT write, summarize or rephrase any content.
+Return ONLY a JSON object:
+{"kind": "qa" | "chat" | "table",
+ "question": ["column", ...] (qa only, 1-3 columns whose text is the user's question),
+ "answer": "column" (qa only, the authoritative answer text),
+ "context": "column" | null (qa only, extra input appended to the question),
+ "category": "column" | null (short topic/label column),
+ "messages": "column" (chat only, list of role/content turns),
+ "title": "column" | null (table only, the column that names each row),
+ "reason": "one sentence"}
+Use only column names that appear in the profile, spelled exactly."""
+
+
+def suggest_mapping_llm(profile: dict[str, Any], *, timeout: float = 60.0) -> dict[str, Any]:
+    """Ask DeepSeek to choose column roles. The result is validated, never trusted."""
+    import httpx
+
+    from .okf import _strip_fences, deepseek_config, deepseek_enabled
+
+    if not deepseek_enabled():
+        raise Invalid("DEEPSEEK_API_KEY is not configured on the server")
+    key, model, endpoint = deepseek_config()
+    brief = {
+        "columns": [
+            {k: c[k] for k in ("name", "type", "fill", "avg_len", "distinct", "question_marks", "example")}
+            for c in profile["columns"][:60]
+        ],
+        "sample_rows": profile["samples"][:3],
+        "heuristic_guess": profile.get("mapping"),
+    }
+    res = httpx.post(
+        endpoint,
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        json={
+            "model": model,
+            "temperature": 0.0,
+            "max_tokens": 600,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": MAPPING_SYSTEM_PROMPT},
+                {"role": "user", "content": json.dumps(brief, ensure_ascii=False)[:12000]},
+            ],
+        },
+        timeout=timeout,
+    )
+    res.raise_for_status()
+    content = res.json()["choices"][0]["message"]["content"]
+    raw = json.loads(_strip_fences(content or "{}"))
+    mapping = validate_mapping(raw, [c["name"] for c in profile["columns"]])
+    return {
+        "mapping": mapping,
+        "confidence": 0.85,
+        "method": f"llm:{model}",
+        "reason": str(raw.get("reason") or "")[:240],
+    }
+
+
+def resolve_mapping(
+    name: str,
+    data: bytes,
+    *,
+    override: dict[str, Any] | None = None,
+    use_llm: bool | None = None,
+) -> dict[str, Any]:
+    """Profile a dataset and settle its mapping: person > LLM (if unsure) > heuristic."""
+    profile = profile_dataset(name, data)
+    cols = [c["name"] for c in profile["columns"]]
+    if override:
+        profile.update(mapping=validate_mapping(override, cols), confidence=1.0, method="manual", reason="Set by a person")
+        return profile
+    from .okf import deepseek_enabled
+
+    want_llm = use_llm if use_llm is not None else (profile["confidence"] < 0.7 and deepseek_enabled())
+    if want_llm:
+        try:
+            profile.update(suggest_mapping_llm(profile))
+        except Exception as e:  # keep the deterministic guess, record why
+            profile["llm_error"] = str(e)[:240]
+    profile["mapping"] = validate_mapping(profile["mapping"], cols)
+    return profile

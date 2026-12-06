@@ -29,7 +29,8 @@ def main():
 
     try:
         data = sys.stdin.buffer.read(max_input_bytes() + 1)
-        blocks = extract(sys.argv[1], data)
+        mapping = json.loads(sys.argv[2]) if len(sys.argv) > 2 else None
+        blocks = extract(sys.argv[1], data, mapping)
         sys.stdout.write(json.dumps({"blocks": blocks}))
     except Exception as e:
         sys.stdout.write(json.dumps({"error": str(e)[:240] or type(e).__name__}))

@@ -20,7 +20,7 @@ from .okf import (
 )
 from .rank import build_tfidf_index, train_reranker
 from .teacher import compile_knowledge
-from .datasets import compile_dataset, dataset_candidates, is_dataset
+from .datasets import compile_dataset, dataset_candidates, is_dataset, resolve_mapping
 
 DATASET_RAW_KEEP = 5000
 
@@ -199,6 +199,26 @@ def process(t, j):
 
         s = get(t, "sources", a["source"])
         raw_bytes = readblob(t, s["blob"])
+        dataset_profile = None
+        converter_args = [s["name"]]
+        if is_dataset(s["name"]):
+            # Understand the structure first (Python profiler; DeepSeek only picks
+            # column roles when the profiler is unsure or a person asked for it),
+            # then convert deterministically in the sandbox with that mapping.
+            try:
+                dataset_profile = resolve_mapping(
+                    s["name"],
+                    raw_bytes,
+                    override=s.get("dataset_mapping_override"),
+                    use_llm=a.get("use_llm"),
+                )
+            except Exception as e:
+                dataset_profile = {"error": str(e)[:240]}
+            if dataset_profile.get("mapping") and (
+                dataset_profile.get("method") != "heuristic"
+                or dataset_profile.get("confidence", 0) < 0.9
+            ):
+                converter_args.append(json.dumps(dataset_profile["mapping"]))
         with tempfile.TemporaryDirectory() as scratch:
             env = {
                 k0: os.environ[k0]
@@ -219,7 +239,7 @@ def process(t, j):
                 PYTHONPATH=str(Path(__file__).resolve().parents[1]),
             )
             child = subprocess.run(
-                [sys.executable, "-m", "logicfoundry.converter", s["name"]],
+                [sys.executable, "-m", "logicfoundry.converter", *converter_args],
                 cwd=scratch,
                 input=raw_bytes,
                 capture_output=True,
@@ -335,7 +355,12 @@ def process(t, j):
             "okf_provider": okf_provider,
             "okf_error": okf_error,
             "verification": verification,
+            **({"dataset_profile": dataset_profile} if dataset_profile else {}),
         }
+    if k == "import":
+        from .importers import run_import
+
+        return run_import(t, a, j["actor"])
     if k == "build":
         snapshot = a["snapshot"]
         if snapshot.get("domain"):
@@ -476,6 +501,11 @@ def work(t):
                             "okf_provider": outcome.get("okf_provider"),
                             "okf_error": outcome.get("okf_error"),
                             "verification": outcome.get("verification"),
+                            **(
+                                {"dataset_profile": outcome["dataset_profile"]}
+                                if outcome.get("dataset_profile")
+                                else {}
+                            ),
                         },
                         s["id"],
                         s["rev"],

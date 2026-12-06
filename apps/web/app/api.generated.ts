@@ -361,6 +361,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/lkm/v1/domains": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Domains
+     * @description Enterprise domain profiles a model can adopt (terminology, redaction, escalation, disclaimer).
+     */
+    get: operations["domains_lkm_v1_domains_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/lkm/v1/evaluate": {
     parameters: {
       query?: never;
@@ -455,6 +475,26 @@ export interface paths {
     };
     /** Evidence */
     get: operations["evidence_lkm_v1_evidence__eid__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/imports/huggingface": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Inspect Huggingface
+     * @description List a Hugging Face dataset's importable files and splits.
+     */
+    get: operations["inspect_huggingface_lkm_v1_imports_huggingface_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -583,6 +623,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/lkm/v1/models/{mid}/compile": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Compile Model
+     * @description Step 3: Compile all ready OKF sources into draft + Knowledge Compiler + Teacher pass + report.
+     */
+    post: operations["compile_model_lkm_v1_models__mid__compile_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/lkm/v1/models/{mid}/draft": {
     parameters: {
       query?: never;
@@ -601,6 +661,46 @@ export interface paths {
     patch: operations["edit_lkm_v1_models__mid__draft_patch"];
     trace?: never;
   };
+  "/lkm/v1/models/{mid}/export-okf": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Export Okf Bundle
+     * @description Step 6: Export all OKF Markdown documents and compiled concept graph as a clean ZIP.
+     */
+    get: operations["export_okf_bundle_lkm_v1_models__mid__export_okf_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/models/{mid}/feedback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Record Feedback
+     * @description Step 5: Save Playground thumbs-up/down turn as feedback & optional eval test case.
+     */
+    post: operations["record_feedback_lkm_v1_models__mid__feedback_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/lkm/v1/models/{mid}/import": {
     parameters: {
       query?: never;
@@ -612,6 +712,46 @@ export interface paths {
     put?: never;
     /** Import Bundle */
     post: operations["import_bundle_lkm_v1_models__mid__import_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/models/{mid}/imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Import Dataset
+     * @description Import a dataset from Hugging Face or a direct HTTPS link in the background.
+     */
+    post: operations["import_dataset_lkm_v1_models__mid__imports_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/models/{mid}/quick-build": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Quick Build
+     * @description Step 4: One-click build for Simple mode — auto-approves, trains CPU NLU/Reranker, packs .lkm v2 & publishes :preview.
+     */
+    post: operations["quick_build_lkm_v1_models__mid__quick_build_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -634,6 +774,23 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/models/{mid}/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Model Settings */
+    patch: operations["model_settings_lkm_v1_models__mid__settings_patch"];
     trace?: never;
   };
   "/lkm/v1/models/{mid}/sources": {
@@ -688,6 +845,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/lkm/v1/okf/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Okf Status */
+    get: operations["okf_status_lkm_v1_okf_status_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/lkm/v1/projects": {
     parameters: {
       query?: never;
@@ -717,6 +891,26 @@ export interface paths {
     get: operations["proof_lkm_v1_proofs__pid__get"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/quick-models": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Quick Model
+     * @description Step 1: Create (or reuse) a project and model in a single call, defaulting to Simple mode.
+     */
+    post: operations["quick_model_lkm_v1_quick_models_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -784,7 +978,11 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    delete?: never;
+    /**
+     * Remove Source
+     * @description Remove a knowledge source from its model's draft. Recompile and rebuild to ship it.
+     */
+    delete: operations["remove_source_lkm_v1_sources__sid__delete"];
     options?: never;
     head?: never;
     /** Permissions */
@@ -828,6 +1026,44 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/lkm/v1/sources/{sid}/convert-okf": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Convert Source Okf */
+    post: operations["convert_source_okf_lkm_v1_sources__sid__convert_okf_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/sources/{sid}/okf": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Source Okf */
+    get: operations["source_okf_lkm_v1_sources__sid__okf_get"];
+    /**
+     * Update Source Okf
+     * @description Step 2: Save user-edited OKF Markdown, re-parse, re-anchor, re-verify fidelity & extract candidates.
+     */
+    put: operations["update_source_okf_lkm_v1_sources__sid__okf_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/lkm/v1/sources/{sid}/original": {
     parameters: {
       query?: never;
@@ -839,6 +1075,101 @@ export interface paths {
     get: operations["original_lkm_v1_sources__sid__original_get"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/sources/{sid}/structure": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Source Structure
+     * @description How the dataset was understood: columns, samples and the column mapping in use.
+     */
+    get: operations["source_structure_lkm_v1_sources__sid__structure_get"];
+    /**
+     * Set Structure
+     * @description Confirm or correct the column mapping, then convert the dataset again.
+     */
+    put: operations["set_structure_lkm_v1_sources__sid__structure_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/sources/{sid}/structure/suggest": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Suggest Structure
+     * @description Ask DeepSeek which columns are the question, answer, category… (not saved).
+     */
+    post: operations["suggest_structure_lkm_v1_sources__sid__structure_suggest_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/thinking/start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Thinking Start Endpoint */
+    post: operations["thinking_start_endpoint_lkm_v1_thinking_start_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/thinking/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Thinking Status Endpoint */
+    get: operations["thinking_status_endpoint_lkm_v1_thinking_status_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/thinking/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Thinking Test Endpoint */
+    post: operations["thinking_test_endpoint_lkm_v1_thinking_test_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -975,11 +1306,17 @@ export interface components {
        * @constant
        */
       n: 1;
+      /** Response Format */
+      response_format?: {
+        [key: string]: unknown;
+      } | null;
       /**
        * Stream
        * @default false
        */
       stream: boolean;
+      /** Thinking */
+      thinking?: ("auto" | "fast" | "deep" | "off") | null;
       /**
        * Tool Choice
        * @default auto
@@ -1025,6 +1362,8 @@ export interface components {
     Retrieve: {
       /** As Of */
       as_of?: string | null;
+      /** Concept Type */
+      concept_type?: string | null;
       /**
        * Limit
        * @default 8
@@ -1034,6 +1373,8 @@ export interface components {
       model: string;
       /** Query */
       query: string;
+      /** Tags */
+      tags?: string[] | null;
     };
     /** ToolDefinition */
     ToolDefinition: {
@@ -1726,6 +2067,26 @@ export interface operations {
       };
     };
   };
+  domains_lkm_v1_domains_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
   native_lkm_v1_evaluate_post: {
     parameters: {
       query?: never;
@@ -1900,6 +2261,37 @@ export interface operations {
       path: {
         eid: string;
       };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  inspect_huggingface_lkm_v1_imports_huggingface_get: {
+    parameters: {
+      query: {
+        dataset: string;
+      };
+      header?: never;
+      path?: never;
       cookie?: never;
     };
     requestBody?: never;
@@ -2175,6 +2567,43 @@ export interface operations {
       };
     };
   };
+  compile_model_lkm_v1_models__mid__compile_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        } | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   draft_lkm_v1_models__mid__draft_get: {
     parameters: {
       query?: never;
@@ -2243,6 +2672,74 @@ export interface operations {
       };
     };
   };
+  export_okf_bundle_lkm_v1_models__mid__export_okf_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  record_feedback_lkm_v1_models__mid__feedback_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mid: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   import_bundle_lkm_v1_models__mid__import_post: {
     parameters: {
       query?: never;
@@ -2260,6 +2757,80 @@ export interface operations {
     responses: {
       /** @description Successful Response */
       200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  import_dataset_lkm_v1_models__mid__imports_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mid: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  quick_build_lkm_v1_models__mid__quick_build_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        } | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
         headers: {
           [name: string]: unknown;
         };
@@ -2310,6 +2881,43 @@ export interface operations {
     };
   };
   review_lkm_v1_models__mid__reviews_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mid: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  model_settings_lkm_v1_models__mid__settings_patch: {
     parameters: {
       query?: never;
       header?: never;
@@ -2474,6 +3082,26 @@ export interface operations {
       };
     };
   };
+  okf_status_lkm_v1_okf_status_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
   projects_lkm_v1_projects_get: {
     parameters: {
       query?: {
@@ -2572,6 +3200,41 @@ export interface operations {
       };
     };
   };
+  quick_model_lkm_v1_quick_models_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   receipt_lkm_v1_receipts__rid__get: {
     parameters: {
       query?: never;
@@ -2646,6 +3309,37 @@ export interface operations {
         "application/json": components["schemas"]["Retrieve"];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_source_lkm_v1_sources__sid__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
@@ -2767,6 +3461,105 @@ export interface operations {
       };
     };
   };
+  convert_source_okf_lkm_v1_sources__sid__convert_okf_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  source_okf_lkm_v1_sources__sid__okf_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_source_okf_lkm_v1_sources__sid__okf_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sid: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   original_lkm_v1_sources__sid__original_get: {
     parameters: {
       query?: never;
@@ -2794,6 +3587,165 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  source_structure_lkm_v1_sources__sid__structure_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  set_structure_lkm_v1_sources__sid__structure_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sid: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  suggest_structure_lkm_v1_sources__sid__structure_suggest_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  thinking_start_endpoint_lkm_v1_thinking_start_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  thinking_status_endpoint_lkm_v1_thinking_status_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  thinking_test_endpoint_lkm_v1_thinking_test_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
         };
       };
     };

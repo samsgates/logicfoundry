@@ -1300,3 +1300,110 @@ nav > div + div {
   color: var(--dim);
   font-size: 12px;
 }
+
+/* Knowledge: dataset import, structure mapping, source removal */
+.importbox h2 {
+  margin: 0;
+}
+.tabs.compact {
+  margin-top: 0;
+  border-bottom: 0;
+  display: flex;
+  gap: 4px;
+}
+.tabs.compact button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.inputrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  margin: 10px 0;
+}
+.inputrow > input {
+  flex: 1 1 320px;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  padding: 9px 11px;
+  color: var(--text);
+  border-radius: 7px;
+}
+.inputrow > button {
+  white-space: nowrap;
+}
+.inputrow > label {
+  margin: 0;
+}
+.inputrow > label {
+  flex: 1 1 180px;
+}
+.importinfo {
+  margin-top: 4px;
+}
+.tablewrap {
+  overflow-x: auto;
+  margin: 10px 0;
+}
+.coltable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.coltable th,
+.coltable td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--soft);
+  vertical-align: top;
+}
+.coltable th {
+  color: var(--muted);
+  font-weight: 550;
+}
+.coltable .ex {
+  color: var(--muted);
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+fieldset.checks {
+  border: 1px solid var(--soft);
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0 0 8px;
+}
+fieldset.checks legend {
+  color: var(--muted);
+  padding: 0 4px;
+}
+label.check {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-direction: row;
+}
+button.danger {
+  color: #d9534f;
+}
+html[data-theme="light"] button.danger {
+  color: #b3261e;
+}
+.nextstep .actions {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 8px;
+  margin: 0;
+}
+.nextstep .actions button {
+  white-space: nowrap;
+}

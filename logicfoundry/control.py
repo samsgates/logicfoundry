@@ -2,7 +2,7 @@ import copy, io, os, re, time
 from fastapi import APIRouter, Request, UploadFile, File, Form, Response
 from .storage import *
 from .access import principal, permit, scope, object_for, itemlist, visible, all_visible
-from .engine import validate, evaluate
+from .engine import validate, evaluate, Invalid
 from .artifact import unpack
 from .jobs import enqueue
 from .packs import empty
@@ -329,54 +329,217 @@ async def upload(mid: str, req: Request, file: UploadFile = File(...)):
         data.extend(chunk)
         if len(data) > limit:
             fail(413, f"File exceeds {limit // 1024**2} MiB")
-    t = p["tenant"]
-    digest = blob(t, bytes(data))
-    previous = next(
-        (
-            s
-            for s in itemlist(p, "sources")
-            if s["model"] == mid and s["name"] == file.filename and s["blob"] == digest
-        ),
-        None,
-    )
-    if previous:
-        return {"source": previous["id"], "job": previous.get("job")}
-    versions = [
-        s
-        for s in itemlist(p, "sources")
-        if s["model"] == mid and s["name"] == file.filename
-    ]
-    with tx(t):
-        s = put(
-            t,
-            "sources",
-            {
-                "previous_version": versions[0]["id"] if versions else None,
-                "version": len(versions) + 1,
-                "model": mid,
-                "project": m["project"],
-                "name": file.filename,
-                "blob": digest,
-                "size": len(data),
-                "status": "processing",
-                "readers": None,
-            },
-        )
-        j = enqueue(
-            t,
-            "convert",
-            {"source": s["id"], "project": m["project"], "model": mid},
-            p["actor"],
-        )
-        put(t, "sources", {**s, "job": j["id"]}, s["id"], s["rev"])
-        return {"source": s["id"], "job": j["id"]}
+    from .importers import create_source
+
+    return create_source(p["tenant"], m, name, bytes(data), p["actor"])
 
 
 @r.get("/models/{mid}/sources")
 def sources(mid: str, req: Request):
     p = principal(req)
     model_for(p, mid)
-    return [s for s in itemlist(p, "sources") if s["model"] == mid]
+    return current_sources(p, mid)
+
+
+def current_sources(p, mid):
+    """A model's current sources. Removed sources stay stored for audit and for
+    builds that still cite them, but no longer take part in compiling."""
+    out = [
+        s for s in itemlist(p, "sources") if s["model"] == mid and not s.get("removed")
+    ]
+    newer = {
+        s["previous_version"]: s["id"]
+        for s in out
+        if s.get("previous_version") and s.get("status") == "ready"
+    }
+    return [{**s, "replaced_by": newer[s["id"]]} if s["id"] in newer else s for s in out]
+
+
+def _remove_source_from_draft(d: dict, sid: str) -> dict:
+    """Drop a source's blocks and every rule, goal, issue and example that cites them."""
+    ids = {b["id"] for b in d["blocks"] if b.get("source") == sid}
+    if not ids:
+        return d
+    d["blocks"] = [b for b in d["blocks"] if b["id"] not in ids]
+    d["rules"] = [r for r in d["rules"] if not (set(r.get("evidence_ids", [])) & ids)]
+    kept_rules = {r["rule_id"] for r in d["rules"]}
+    for r in d["rules"]:
+        if r.get("required_rule_family"):
+            r["required_rule_family"] = [x for x in r["required_rule_family"] if x in kept_rules]
+    d["issues"] = [
+        i for i in d["issues"] if i.get("block") not in ids and not (set(i.get("blocks") or []) & ids)
+    ]
+    goals_with_rules = {r["goal"] for r in d["rules"]}
+    d["goals"] = {
+        gk: gv
+        for gk, gv in d["goals"].items()
+        if not (set(gv.get("evidence", [])) & ids)
+        and (gv.get("kind", "decision") != "decision" or gk in goals_with_rules)
+    }
+    d["examples"] = [e for e in d.get("examples") or [] if e.get("goal") in d["goals"]]
+    rel = d.get("relations")
+    if isinstance(rel, dict):
+        for key in ("facts", "rules"):
+            if isinstance(rel.get(key), list):
+                rel[key] = [x for x in rel[key] if not (set(x.get("evidence_ids", [])) & ids)]
+    return d
+
+
+@r.delete("/sources/{sid}")
+def remove_source(sid: str, req: Request):
+    """Remove a knowledge source from its model's draft. Recompile and rebuild to ship it."""
+    p = principal(req)
+    write(p)
+    s = object_for(p, "sources", sid)
+    if s.get("removed"):
+        fail(404, "Resource unavailable")
+    m = checked_draft(p, s["model"])
+    d = _remove_source_from_draft(copy.deepcopy(m["draft"]), sid)
+    with tx(p["tenant"]):
+        put(p["tenant"], "sources", {**s, "removed": True, "removed_at": time.time(), "removed_by": p["actor"]}, sid, s["rev"])
+        updated = put(
+            p["tenant"],
+            "models",
+            {**m, "draft": d, "approval": None, "author": p["actor"]},
+            m["id"],
+            m["rev"],
+        )
+    audit(p["tenant"], p["actor"], "source.removed", sid)
+    return {
+        "removed": sid,
+        "model": public_model(updated),
+        "blocks": len(d["blocks"]),
+        "rules": len(d["rules"]),
+    }
+
+
+@r.post("/models/{mid}/imports", status_code=202)
+def import_dataset(mid: str, req: Request, b: dict):
+    """Import a dataset from Hugging Face or a direct HTTPS link in the background."""
+    p = principal(req)
+    write(p)
+    m = checked_draft(p, mid)
+    from .importers import check_url, parse_hf_ref
+
+    provider = b.get("provider")
+    inputs = {"model": mid, "project": m["project"], "provider": provider}
+    try:
+        if provider == "huggingface":
+            repo, path = parse_hf_ref(str(b.get("dataset") or ""))
+            inputs.update(
+                dataset=repo,
+                file=(str(b["file"]) if b.get("file") else path),
+                config=(str(b["config"]) if b.get("config") else None),
+                split=(str(b["split"]) if b.get("split") else None),
+                max_rows=max(1, min(int(b.get("max_rows") or 20000), 200000)),
+            )
+        elif provider == "url":
+            inputs["url"] = check_url(str(b.get("url") or ""))
+        else:
+            fail(422, "provider must be 'huggingface' or 'url'")
+    except (Invalid, ValueError) as e:
+        fail(422, str(e))
+    j = enqueue(p["tenant"], "import", inputs, p["actor"])
+    audit(p["tenant"], p["actor"], "source.import_requested", j["id"])
+    return {"job": j["id"], "status": j["status"]}
+
+
+@r.get("/imports/huggingface")
+def inspect_huggingface(req: Request, dataset: str):
+    """List a Hugging Face dataset's importable files and splits."""
+    p = principal(req)
+    write(p)
+    from .importers import hf_inspect
+
+    try:
+        return hf_inspect(dataset)
+    except Invalid as e:
+        fail(422, str(e))
+    except httpx_errors() as e:
+        fail(502, "Could not reach Hugging Face: " + type(e).__name__)
+
+
+def httpx_errors():
+    import httpx
+
+    return (httpx.HTTPError,)
+
+
+def _dataset_source(p, sid):
+    s = object_for(p, "sources", sid)
+    if not visible(p, s["model"], sid) or s.get("removed"):
+        fail(404, "Resource unavailable")
+    from .datasets import is_dataset
+
+    if not is_dataset(s["name"]):
+        fail(409, "Only dataset sources have a column structure")
+    return s
+
+
+@r.get("/sources/{sid}/structure")
+def source_structure(sid: str, req: Request):
+    """How the dataset was understood: columns, samples and the column mapping in use."""
+    p = principal(req)
+    s = _dataset_source(p, sid)
+    prof = s.get("dataset_profile")
+    if not prof or prof.get("error"):
+        from .datasets import resolve_mapping
+
+        try:
+            prof = resolve_mapping(s["name"], readblob(p["tenant"], s["blob"]), override=s.get("dataset_mapping_override"), use_llm=False)
+        except Invalid as e:
+            fail(422, str(e))
+    return {**prof, "override": s.get("dataset_mapping_override")}
+
+
+@r.post("/sources/{sid}/structure/suggest")
+def suggest_structure(sid: str, req: Request):
+    """Ask DeepSeek which columns are the question, answer, category… (not saved)."""
+    p = principal(req)
+    write(p)
+    s = _dataset_source(p, sid)
+    from .datasets import profile_dataset, suggest_mapping_llm
+    from .okf import deepseek_enabled
+
+    if not deepseek_enabled():
+        fail(400, "DEEPSEEK_API_KEY is not configured on the server")
+    try:
+        prof = profile_dataset(s["name"], readblob(p["tenant"], s["blob"]))
+        return {**prof, **suggest_mapping_llm(prof)}
+    except Invalid as e:
+        fail(422, str(e))
+    except Exception as e:
+        fail(502, "DeepSeek mapping failed: " + str(e)[:200])
+
+
+@r.put("/sources/{sid}/structure", status_code=202)
+def set_structure(sid: str, req: Request, b: dict):
+    """Confirm or correct the column mapping, then convert the dataset again."""
+    p = principal(req)
+    write(p)
+    s = _dataset_source(p, sid)
+    from .datasets import profile_dataset, validate_mapping
+
+    mapping = b.get("mapping")
+    if mapping is None:
+        override = None
+    else:
+        try:
+            cols = [c["name"] for c in profile_dataset(s["name"], readblob(p["tenant"], s["blob"]))["columns"]]
+            override = validate_mapping(mapping, cols)
+        except Invalid as e:
+            fail(422, str(e))
+    t = p["tenant"]
+    with tx(t):
+        j = enqueue(t, "convert", {"source": sid, "project": s["project"], "model": s["model"]}, p["actor"])
+        put(
+            t,
+            "sources",
+            {**s, "dataset_mapping_override": override, "status": "processing", "error": None, "job": j["id"]},
+            sid,
+            s["rev"],
+        )
+    return {"source": sid, "job": j["id"], "mapping": override}
 
 
 @r.get("/sources/{sid}/original")
@@ -466,8 +629,10 @@ def convert_source_okf(sid: str, req: Request):
     if not visible(p, s["model"], sid):
         fail(404, "Resource unavailable")
     from .okf import deepseek_enabled
+    from .datasets import is_dataset
 
-    if not deepseek_enabled():
+    dataset = is_dataset(s["name"])
+    if not dataset and not deepseek_enabled():
         fail(400, "DEEPSEEK_API_KEY is not configured on the server")
     t = p["tenant"]
     with tx(t):
@@ -478,7 +643,9 @@ def convert_source_okf(sid: str, req: Request):
                 "source": s["id"],
                 "project": s["project"],
                 "model": s["model"],
-                "force_okf": True,
+                # Datasets always convert in Python; DeepSeek, when configured,
+                # only re-checks which columns hold the question and answer.
+                **({"use_llm": deepseek_enabled()} if dataset else {"force_okf": True}),
             },
             p["actor"],
         )
@@ -591,7 +758,14 @@ def compile_model(mid: str, req: Request, b: dict | None = None):
     write(p)
     body = b or {}
     m = checked_draft(p, mid)
-    model_sources = [s for s in itemlist(p, "sources") if s["model"] == mid]
+    all_sources = current_sources(p, mid)
+    # A re-uploaded file replaces its earlier version once the new one is ready.
+    replaced = {
+        s["previous_version"]
+        for s in all_sources
+        if s.get("previous_version") and s.get("status") == "ready"
+    }
+    model_sources = [s for s in all_sources if s["id"] not in replaced]
     ready_sources = [s for s in model_sources if s.get("status") == "ready"]
     pending_sources = [
         {"id": s["id"], "name": s["name"], "status": s.get("status"), "error": s.get("okf_error") or s.get("error")}
@@ -599,6 +773,8 @@ def compile_model(mid: str, req: Request, b: dict | None = None):
         if s.get("status") != "ready"
     ]
     d = copy.deepcopy(m["draft"])
+    for sid in replaced:
+        d = _remove_source_from_draft(d, sid)
     rule_templates: dict[str, str] = {}
     fidelity_warnings: list[dict] = []
 
@@ -650,6 +826,7 @@ def compile_model(mid: str, req: Request, b: dict | None = None):
         **compiled["stats"],
         "sources_total": len(model_sources),
         "sources_compiled": len(ready_sources),
+        "sources_replaced": len(replaced),
         "sources_pending": pending_sources,
         "teacher_status": compiled["teacher_status"],
         "grounded_pct": round(100.0 * anchored_blocks / max(1, total_blocks), 1),
@@ -726,8 +903,8 @@ def quick_build(mid: str, req: Request, b: dict | None = None):
 
     okf_docs = {
         s["name"]: s["okf_markdown"]
-        for s in itemlist(p, "sources")
-        if s["model"] == mid and s.get("okf_markdown")
+        for s in current_sources(p, mid)
+        if s.get("okf_markdown")
     }
     inputs = {
         "model": m["id"],
@@ -806,7 +983,7 @@ def export_okf_bundle(mid: str, req: Request):
     p = principal(req)
     permit(p, "author", "reviewer", "operator")
     m = checked_draft(p, mid)
-    model_sources = [s for s in itemlist(p, "sources") if s["model"] == mid]
+    model_sources = current_sources(p, mid)
     buf = io.BytesIO()
     manifest = {"model": mid, "name": m["name"], "files": []}
     with zipfile.ZipFile(buf, "w") as z:
@@ -946,6 +1123,10 @@ def job(jid: str, req: Request):
             out["okf_error"] = res["okf_error"]
         if res.get("verification"):
             out["verification"] = res["verification"]
+        if j.get("type") == "import":
+            out["result"] = {
+                k: res.get(k) for k in ("source", "job", "name", "size", "origin", "duplicate")
+            }
     return out
 
 

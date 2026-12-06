@@ -12,10 +12,15 @@ import {
   AlertTriangle,
   Save,
   Sparkles,
+  Trash2,
+  Hammer,
 } from "lucide-react";
 import { json, root, waitJob, Row, Space } from "./client";
 import { evaluateModel, EvaluationInput } from "./sdk";
 import { Tip } from "./guide";
+import { DatasetImport, DatasetStructure } from "./knowledge";
+
+const DATASET_RE = /\.(jsonl|ndjson|json|csv|tsv)$/i;
 
 type Props = {
   page: string;
@@ -37,7 +42,8 @@ const ROLES = [
   "admin",
 ];
 const SUBTITLES: Record<string, string> = {
-  Knowledge: "Add, inspect and correct the documents your model learns from.",
+  Knowledge:
+    "Add, import, correct and remove the documents and datasets your model learns from.",
   "Rules & review": "Edit the model's typed rules and approve revisions.",
   Evaluations: "Check that a build answers correctly before you deploy it.",
   Deployments: "Release a build to an environment, or roll back.",
@@ -196,6 +202,39 @@ export default function Workbench({
       return "Conversion complete.";
     }, true);
   };
+  const removeSource = (s: Row) => {
+    if (
+      !window.confirm(
+        `Remove ${s.name} from this model? Its sections, rules and goals leave the draft. Deployed builds keep working until you rebuild.`,
+      )
+    )
+      return;
+    run(async () => {
+      const r = await json(root + "/sources/" + s.id, "DELETE");
+      F("");
+      return `Removed ${s.name}. The draft now has ${r.blocks} evidence blocks. Recompile and build to publish the change.`;
+    }, true);
+  };
+  const rebuild = () =>
+    run(async () => {
+      const c = await json(root + "/models/" + mid + "/compile", "POST", {});
+      const b = await json(root + "/models/" + mid + "/quick-build", "POST", {
+        auto_preview: true,
+      });
+      const done = await waitJob(b.id);
+      const sc = done.scorecard || {};
+      return (
+        `Compiled ${c.report.concepts} concepts and ${c.report.rules} rules from ${c.report.sources_compiled} source${c.report.sources_compiled === 1 ? "" : "s"}` +
+        (c.report.sources_replaced
+          ? ` (${c.report.sources_replaced} older version replaced)`
+          : "") +
+        `. Built and published to ${b.preview_alias}` +
+        (sc.overall_score !== undefined
+          ? ` · quality ${sc.overall_score} (${sc.grade})`
+          : "") +
+        "."
+      );
+    }, true);
   const needsModel = page !== "Operations" && !mid;
   const ready = sources.filter((s) => s.status === "ready").length;
   return (
@@ -284,6 +323,7 @@ export default function Workbench({
                 onChange={(e) => upload(e.target.files)}
               />
             </label>
+            {datasets && <DatasetImport mid={mid} busy={busy} run={run} />}
             <div className="row between">
               <h2>
                 Source library <em>{sources.length}</em>{" "}
@@ -315,6 +355,12 @@ export default function Workbench({
                     <span>
                       <b>{s.name}</b>
                       <small>
+                        {s.origin?.provider === "huggingface"
+                          ? `Hugging Face: ${s.origin.dataset} · `
+                          : s.origin?.provider === "url"
+                            ? "Imported from link · "
+                            : ""}
+                        {s.version > 1 ? `v${s.version} · ` : ""}
                         {s.blocks?.length || 0} evidence blocks ·{" "}
                         {Math.ceil((s.size || 0) / 1024)} KB
                         {s.okf_provider ? ` · OKF (${s.okf_provider})` : ""}
@@ -332,13 +378,15 @@ export default function Workbench({
                       </small>
                     </span>
                     <i>
-                      {ds?.conflicts
-                        ? `${ds.conflicts} conflicting answer(s)`
-                        : s.status === "okf_pending"
-                          ? "OKF pending"
-                          : warns > 0
-                            ? `${warns} warning(s)`
-                            : s.status}
+                      {s.replaced_by
+                        ? "replaced by newer version"
+                        : ds?.conflicts
+                          ? `${ds.conflicts} conflicting answer(s)`
+                          : s.status === "okf_pending"
+                            ? "OKF pending"
+                            : warns > 0
+                              ? `${warns} warning(s)`
+                              : s.status}
                     </i>
                   </button>
                 );
@@ -350,13 +398,25 @@ export default function Workbench({
             {ready > 0 && (
               <div className="nextstep">
                 <span>
-                  {ready} source{ready === 1 ? " is" : "s are"} ready. Next,
-                  compile them into rules and concepts.
+                  {ready} source{ready === 1 ? " is" : "s are"} ready. After
+                  adding, removing or correcting sources, recompile and build to
+                  update the model.
                 </span>
-                <button className="primary" onClick={() => toBuilder(3)}>
-                  Continue to Compile
-                  <ArrowRight size={15} />
-                </button>
+                <span className="actions">
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    title="Compile every ready source, then build and publish the preview model"
+                    onClick={rebuild}
+                  >
+                    <Hammer size={15} />
+                    Recompile and build
+                  </button>
+                  <button className="outline" onClick={() => toBuilder(3)}>
+                    Step by step
+                    <ArrowRight size={15} />
+                  </button>
+                </span>
               </div>
             )}
             {chosen && (
@@ -397,7 +457,11 @@ export default function Workbench({
                     }
                   >
                     <RefreshCw size={14} />
-                    {chosen.okf_markdown ? "Re-convert OKF" : "Convert to OKF"}
+                    {DATASET_RE.test(chosen.name)
+                      ? "Convert again"
+                      : chosen.okf_markdown
+                        ? "Re-convert OKF"
+                        : "Convert to OKF"}
                   </button>
                   <button
                     className="outline"
@@ -415,7 +479,37 @@ export default function Workbench({
                   >
                     Apply candidates
                   </button>
+                  <button
+                    className="outline danger"
+                    disabled={busy}
+                    title="Remove this source and everything compiled from it"
+                    onClick={() => removeSource(chosen)}
+                  >
+                    <Trash2 size={14} />
+                    Remove from model
+                  </button>
                 </div>
+                {chosen.origin && (
+                  <small className="muted">
+                    Imported{" "}
+                    {chosen.origin.provider === "huggingface"
+                      ? `from Hugging Face ${chosen.origin.dataset}` +
+                        (chosen.origin.file
+                          ? ` (${chosen.origin.file})`
+                          : chosen.origin.split
+                            ? ` (${chosen.origin.config}/${chosen.origin.split}, ${chosen.origin.rows} rows)`
+                            : "")
+                      : `from ${chosen.origin.url}`}
+                  </small>
+                )}
+                {datasets && DATASET_RE.test(chosen.name) && (
+                  <DatasetStructure
+                    source={chosen}
+                    busy={busy}
+                    run={run}
+                    deepseek={Boolean(okfStatus?.deepseek_configured)}
+                  />
+                )}
                 {chosen.error && <div className="alert">{chosen.error}</div>}
                 {chosen.okf_error && (
                   <div className="alert">
@@ -437,7 +531,10 @@ export default function Workbench({
                   </div>
                 )}
                 {chosen.okf_markdown !== undefined && (
-                  <details open className="okfbox">
+                  <details
+                    open={!DATASET_RE.test(chosen.name)}
+                    className="okfbox"
+                  >
                     <summary>
                       OKF document
                       {chosen.okf_meta?.type
