@@ -3,67 +3,57 @@ import { useEffect, useState } from "react";
 import {
   Sparkles,
   Upload,
-  FileText,
   Cpu,
   Hammer,
-  MessageSquare,
   Download,
   CheckCircle2,
   AlertTriangle,
-  RefreshCw,
   ArrowRight,
-  ThumbsUp,
-  ThumbsDown,
   Copy,
   Check,
-  Braces,
-  Terminal,
-  Save,
-  Send,
+  MessageSquare,
+  BookOpen,
+  ShieldCheck,
 } from "lucide-react";
-import { api, json, root, waitJob, Row, Space } from "./client";
+import { json, root, waitJob, Row, Space } from "./client";
+import { Tip } from "./guide";
 
 type Props = {
   space: Space;
   user: Row;
   project: string;
   mid: string;
+  step: number;
+  setStep: (n: number) => void;
   setMid: (id: string) => void;
   setProject: (id: string) => void;
   setAlias: (id: string) => void;
   openPlayground: (aliasId: string) => void;
+  go: (page: string) => void;
   refresh: () => Promise<Space>;
-};
-
-type ChatTurn = {
-  role: "user" | "assistant";
-  text: string;
-  query?: string;
-  proof?: Row;
-  rated?: "up" | "down";
 };
 
 const STEPS = [
   { id: 1, label: "Create", icon: Sparkles },
   { id: 2, label: "Knowledge", icon: Upload },
   { id: 3, label: "Compile", icon: Cpu },
-  { id: 4, label: "Build", icon: Hammer },
-  { id: 5, label: "Playground", icon: MessageSquare },
-  { id: 6, label: "Export", icon: Download },
+  { id: 4, label: "Build & test", icon: Hammer },
+  { id: 5, label: "Export", icon: Download },
 ] as const;
 
 export default function Builder({
   space,
-  user,
   project,
   mid,
+  step,
+  setStep,
   setMid,
   setProject,
   setAlias,
   openPlayground,
+  go,
   refresh,
 }: Props) {
-  const [step, setStep] = useState<number>(mid ? 2 : 1);
   const [busy, setBusy] = useState(false);
   const [busyMsg, setBusyMsg] = useState("");
   const [err, setErr] = useState("");
@@ -73,14 +63,17 @@ export default function Builder({
   const [modelName, setModelName] = useState("");
   const [projectName, setProjectName] = useState("");
   const [description, setDescription] = useState("");
-  const [workflowMode, setWorkflowMode] = useState<"simple" | "governed">("simple");
+  const [workflowMode, setWorkflowMode] = useState<"simple" | "governed">(
+    "simple",
+  );
   const [sampleQs, setSampleQs] = useState("");
+  const [domain, setDomain] = useState("general");
+  // Industry profiles; empty when the API does not offer them.
+  const [domains, setDomains] = useState<Row[]>([]);
 
-  // Step 2 sources + OKF editor
+  // Step 2 summary (sources are managed on the Knowledge screen)
   const [sources, setSources] = useState<Row[]>([]);
   const [okfStatus, setOkfStatus] = useState<Row | null>(null);
-  const [selectedSrc, setSelectedSrc] = useState<string>("");
-  const [okfDraft, setOkfDraft] = useState("");
 
   // Step 3 compile
   const [useTeacher, setUseTeacher] = useState(true);
@@ -89,49 +82,44 @@ export default function Builder({
   // Step 4 build & scorecard
   const [scorecard, setScorecard] = useState<Row | null>(null);
 
-  // Step 5 embedded playground
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
-  const [chatInput, setChatInput] = useState("");
-  const [chatCid, setChatCid] = useState("");
-  const [jsonMode, setJsonMode] = useState(false);
-  const [chatStyle, setChatStyle] = useState("normal");
-  const [thinkMode, setThinkMode] = useState<"auto" | "fast" | "deep" | "off">("auto");
-  const [prompts, setPrompts] = useState<string[]>([]);
-  const [openTraceIdx, setOpenTraceIdx] = useState<number | null>(null);
-
-  // Step 6 export snippets
-  const [snippetTab, setSnippetTab] = useState<"cli" | "python" | "curl">("cli");
+  // Step 5 export
+  const [exportBuild, setExportBuild] = useState("");
+  const [snippetTab, setSnippetTab] = useState<"cli" | "python" | "curl">(
+    "python",
+  );
   const [copied, setCopied] = useState(false);
+  const [prompts, setPrompts] = useState<string[]>([]);
 
   const activeModel = space.models.find((m) => m.id === mid);
+  const domainOf = (id?: string) =>
+    domains.find((d) => d.id === (id || "general"));
+  const activeDomain = domainOf(activeModel?.domain);
+  const governed = (activeModel?.workflow_mode || "simple") === "governed";
   const modelBuilds = space.builds.filter((b) => b.model === mid);
   const latestBuild = modelBuilds[0];
+  const chosenBuild =
+    modelBuilds.find((b) => b.id === exportBuild) || latestBuild;
   const modelDeploys = space.deployments.filter((d) => d.model === mid);
   const previewAlias =
     modelDeploys.find((d) => d.environment === "preview")?.id ||
     modelDeploys[0]?.id ||
     "";
-
-  const chosenSrc = sources.find((s) => s.id === selectedSrc);
+  const readySources = sources.filter((s) => s.status === "ready");
+  const warnings = sources.reduce(
+    (n, s) => n + (s.verification?.fidelity_warnings?.length || 0),
+    0,
+  );
 
   async function loadModelState(targetMid = mid) {
-    try {
-      const st = await json(root + "/okf/status");
-      setOkfStatus(st);
-    } catch {
-      /* ignore */
-    }
+    json(root + "/okf/status")
+      .then(setOkfStatus)
+      .catch(() => setOkfStatus(null));
     if (!targetMid) {
       setSources([]);
       return;
     }
     try {
-      const s = await json(root + "/models/" + targetMid + "/sources");
-      setSources(s);
-      if (s.length && !s.find((x: Row) => x.id === selectedSrc)) {
-        setSelectedSrc(s[0].id);
-        setOkfDraft(s[0].okf_markdown || "");
-      }
+      setSources(await json(root + "/models/" + targetMid + "/sources"));
     } catch {
       setSources([]);
     }
@@ -140,23 +128,45 @@ export default function Builder({
   useEffect(() => {
     loadModelState(mid);
     const m = space.models.find((x) => x.id === mid);
-    if (m?.compile_report) setCompileReport(m.compile_report);
+    setCompileReport(m?.compile_report || null);
     const b = space.builds.find((x) => x.model === mid);
-    if (b?.scorecard) setScorecard(b.scorecard);
+    setScorecard(b?.scorecard || null);
+    setExportBuild("");
   }, [mid]);
 
   useEffect(() => {
-    if (chosenSrc) {
-      setOkfDraft(chosenSrc.okf_markdown || "");
-    }
-  }, [selectedSrc, sources]);
+    json(root + "/domains")
+      .then((d) => setDomains(Array.isArray(d) ? d : []))
+      .catch(() => setDomains([]));
+  }, []);
+
+  async function changeDomain(id: string) {
+    await runAction("Updating the industry profile…", async () => {
+      await json(root + "/models/" + mid + "/settings", "PATCH", {
+        domain: id,
+      });
+      await refresh();
+      setNotice(
+        `Industry set to ${domainOf(id)?.label || id}. Rebuild the model to apply it.`,
+      );
+    });
+  }
+
+  const domainHelp = (id: string) => {
+    const d = domainOf(id);
+    return d ? (
+      <small className="fieldhelp">
+        {d.description}
+        {d.disclaimer ? ` Answers end with: “${d.disclaimer}”` : ""}
+      </small>
+    ) : null;
+  };
 
   useEffect(() => {
-    if (previewAlias && step === 5) {
+    if (previewAlias && step === 5)
       json(root + "/models/" + previewAlias + "/capabilities")
         .then((c) => setPrompts(c.prompts || []))
         .catch(() => setPrompts([]));
-    }
   }, [previewAlias, step]);
 
   async function runAction(label: string, fn: () => Promise<void>) {
@@ -179,7 +189,7 @@ export default function Builder({
       setErr("Enter a model name to continue.");
       return;
     }
-    await runAction("Creating project and model…", async () => {
+    await runAction("Creating the model…", async () => {
       const qs = sampleQs
         .split("\n")
         .map((x) => x.trim())
@@ -191,54 +201,19 @@ export default function Builder({
         description: description.trim(),
         workflow_mode: workflowMode,
         sample_questions: qs,
+        ...(domains.length ? { domain } : {}),
       });
       await refresh();
       setProject(res.project.id);
       setMid(res.model.id);
-      setCompileReport(null);
-      setScorecard(null);
-      setTurns([]);
-      setChatCid("");
       setModelName("");
+      setProjectName("");
       setDescription("");
       setSampleQs("");
-      setNotice(`Created "${res.model.name}" (${res.model.workflow_mode} mode).`);
+      setNotice(
+        `Created “${res.model.name}”. Next, add the documents it should learn from.`,
+      );
       setStep(2);
-    });
-  }
-
-  async function handleUpload(files: FileList | null) {
-    if (!files || !files.length || !mid) return;
-    await runAction("Extracting and converting to OKF via DeepSeek…", async () => {
-      for (const f of Array.from(files)) {
-        const fd = new FormData();
-        fd.append("file", f);
-        const u = await json(root + "/models/" + mid + "/sources", "POST", fd);
-        if (u.job) await waitJob(u.job);
-      }
-      await refresh();
-      await loadModelState(mid);
-      setNotice("Knowledge sources converted to OKF v2.");
-    });
-  }
-
-  async function handleSaveOkf() {
-    if (!chosenSrc) return;
-    await runAction("Saving and verifying OKF…", async () => {
-      await json(root + "/sources/" + chosenSrc.id + "/okf", "PUT", {
-        okf_markdown: okfDraft,
-      });
-      await loadModelState(mid);
-      setNotice("OKF saved and re-verified.");
-    });
-  }
-
-  async function handleReconvertOkf(sid: string) {
-    await runAction("Converting source to OKF with DeepSeek…", async () => {
-      const u = await json(root + "/sources/" + sid + "/convert-okf", "POST");
-      if (u.job) await waitJob(u.job);
-      await loadModelState(mid);
-      setNotice("DeepSeek OKF conversion finished.");
     });
   }
 
@@ -246,123 +221,41 @@ export default function Builder({
     if (!mid) return;
     await runAction(
       useTeacher && okfStatus?.deepseek_configured
-        ? "Compiling OKF & running DeepSeek Teacher enrichment…"
-        : "Compiling OKF knowledge graph, rules & answer bank…",
+        ? "Compiling knowledge and running teacher enrichment…"
+        : "Compiling knowledge into concepts, rules and questions…",
       async () => {
         const res = await json(root + "/models/" + mid + "/compile", "POST", {
-          use_deepseek_teacher: useTeacher && Boolean(okfStatus?.deepseek_configured),
+          use_deepseek_teacher:
+            useTeacher && Boolean(okfStatus?.deepseek_configured),
         });
         setCompileReport(res.report);
         await refresh();
         setNotice(
-          `Compiled ${res.report.concepts} concepts, ${res.report.rules} rules, and ${res.report.questions} synthetic questions.`,
+          `Compiled ${res.report.concepts} concepts, ${res.report.rules} rules and ${res.report.questions} synthetic questions.`,
         );
       },
     );
   }
 
-  async function handleQuickBuild() {
+  async function handleBuild() {
     if (!mid) return;
     await runAction(
-      "Training CPU NLU & reranker, indexing & packaging signed .lkm…",
+      "Training the CPU model, indexing evidence and packaging the .lkm file…",
       async () => {
-        const res = await json(root + "/models/" + mid + "/quick-build", "POST", {
-          auto_preview: true,
-        });
+        const res = await json(
+          root + "/models/" + mid + "/quick-build",
+          "POST",
+          { auto_preview: true },
+        );
         const done = await waitJob(res.id);
         if (done.scorecard) setScorecard(done.scorecard);
         await refresh();
-        setAlias(res.preview_alias);
-        setTurns([]);
-        setChatCid("");
+        if (res.preview_alias) setAlias(res.preview_alias);
         setNotice(
-          `Build complete! Preview live at ${res.preview_alias} (Score: ${done.scorecard?.overall_score ?? "—"}/100).`,
+          `Build complete. Quality score ${done.scorecard?.overall_score ?? "—"}/100. Preview is live at ${res.preview_alias}.`,
         );
       },
     );
-  }
-
-  async function handleChatSend(text = chatInput) {
-    if (!text.trim() || busy || !previewAlias) return;
-    const q = text.trim();
-    setChatInput("");
-    setErr("");
-    setBusy(true);
-    setBusyMsg("Running LKM CPU pipeline…");
-    const prior = turns;
-    setTurns([...prior, { role: "user", text: q }]);
-    try {
-      const sysHints: Row[] = [];
-      if (chatStyle === "concise")
-        sysHints.push({ role: "system", content: "be concise" });
-      else if (chatStyle === "detailed")
-        sysHints.push({ role: "system", content: "be detailed" });
-      else if (chatStyle === "bullets")
-        sysHints.push({ role: "system", content: "use bullet points" });
-
-      const payload: Row = {
-        model: previewAlias,
-        messages: [
-          ...sysHints,
-          ...prior.map((t) => ({ role: t.role, content: t.text })),
-          { role: "user", content: q },
-        ],
-        thinking: thinkMode,
-      };
-      if (jsonMode) payload.response_format = { type: "json_object" };
-
-      const r = await api(
-        "/v1/chat/completions",
-        "POST",
-        payload,
-        chatCid ? { "X-LKM-Conversation-ID": chatCid } : {},
-      );
-      const reply = r.data.choices[0].message.content || "";
-      const traceId = r.headers.get("X-LKM-Trace-ID") || "";
-      const nextCid = r.headers.get("X-LKM-Conversation-ID") || "";
-      if (nextCid) setChatCid(nextCid);
-      const pr = traceId ? await json(root + "/proofs/" + traceId) : undefined;
-      const nextTurns: ChatTurn[] = [
-        ...prior,
-        { role: "user", text: q },
-        { role: "assistant", text: reply, query: q, proof: pr },
-      ];
-      setTurns(nextTurns);
-      setOpenTraceIdx(nextTurns.length - 1);
-    } catch (e) {
-      setErr((e as Error).message);
-      setTurns(prior);
-      setChatInput(q);
-    } finally {
-      setBusy(false);
-      setBusyMsg("");
-    }
-  }
-
-  async function handleFeedback(idx: number, rating: "up" | "down") {
-    const t = turns[idx];
-    if (!t || !mid || !t.query) return;
-    try {
-      const res = await json(root + "/models/" + mid + "/feedback", "POST", {
-        query: t.query,
-        answer: t.text,
-        goal: t.proof?.result?.goal,
-        output: t.proof?.result?.output,
-        citations: t.proof?.result?.citations || [],
-        facts: t.proof?.facts || {},
-        rating,
-      });
-      setTurns((prev) =>
-        prev.map((x, i) => (i === idx ? { ...x, rated: rating } : x)),
-      );
-      setNotice(
-        res.added_example
-          ? "Saved positive turn to the model's regression test suite."
-          : "Feedback recorded.",
-      );
-    } catch (e) {
-      setErr((e as Error).message);
-    }
   }
 
   function copySnippet(text: string) {
@@ -373,24 +266,37 @@ export default function Builder({
   }
 
   const origin =
-    typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "http://localhost:3000";
   const modelSlug = mid || "my-model";
   const activeAlias = previewAlias || `${modelSlug}:preview`;
+  const ask = prompts[0] || "Ask a domain question";
 
   const snippets = {
-    cli: `# Run your exported .lkm directly on CPU (zero DB, zero Docker, zero LLM)\npython -m logicfoundry.manage serve ${modelSlug}.lkm --port 8095\n\n# Query it with any OpenAI-compatible client:\ncurl -sS http://127.0.0.1:8095/v1/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${modelSlug}","messages":[{"role":"user","content":"What policies do you cover?"}]}'`,
-    python: `from openai import OpenAI\n\nclient = OpenAI(base_url="${origin}/v1", api_key="<YOUR_LF_API_KEY>")\n\n# Natural text answer (grounded + cited)\nreply = client.chat.completions.create(\n    model="${activeAlias}",\n    messages=[{"role": "user", "content": "${prompts[0] || "Ask a domain question"}"}],\n)\nprint(reply.choices[0].message.content)\n\n# Structured JSON output (like LLM response_format)\njson_reply = client.chat.completions.create(\n    model="${activeAlias}",\n    messages=[{"role": "user", "content": "${prompts[0] || "Ask a domain question"}"}],\n    response_format={"type": "json_object"},\n)\nprint(json_reply.choices[0].message.content)`,
-    curl: `curl -sS ${origin}/v1/chat/completions \\\n  -H "Authorization: Bearer \${LF_API_KEY}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${activeAlias}","messages":[{"role":"user","content":"${prompts[0] || "Ask a domain question"}"}],"response_format":{"type":"json_object"}}'`,
+    python: `from openai import OpenAI\n\nclient = OpenAI(base_url="${origin}/v1", api_key="<YOUR_LF_API_KEY>")\n\n# Natural text answer (grounded + cited)\nreply = client.chat.completions.create(\n    model="${activeAlias}",\n    messages=[{"role": "user", "content": "${ask}"}],\n)\nprint(reply.choices[0].message.content)\n\n# Structured JSON output (like LLM response_format)\njson_reply = client.chat.completions.create(\n    model="${activeAlias}",\n    messages=[{"role": "user", "content": "${ask}"}],\n    response_format={"type": "json_object"},\n)\nprint(json_reply.choices[0].message.content)`,
+    curl: `curl -sS ${origin}/v1/chat/completions \\\n  -H "Authorization: Bearer \${LF_API_KEY}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${activeAlias}","messages":[{"role":"user","content":"${ask}"}],"response_format":{"type":"json_object"}}'`,
+    cli: `# Run your exported .lkm directly on CPU (no database, no Docker, no LLM)\npython -m logicfoundry.manage serve ${modelSlug}.lkm --port 8095\n\n# Query it with any OpenAI-compatible client:\ncurl -sS http://127.0.0.1:8095/v1/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${modelSlug}","messages":[{"role":"user","content":"What policies do you cover?"}]}'`,
   };
 
   const stepDone = {
     1: Boolean(mid),
-    2: sources.some((s) => s.status === "ready"),
+    2: readySources.length > 0,
     3: Boolean(compileReport || activeModel?.compile_report),
     4: Boolean(latestBuild),
-    5: Boolean(previewAlias),
-    6: Boolean(latestBuild),
+    5: Boolean(latestBuild),
   } as Record<number, boolean>;
+
+  const next = (n: number, label: string, enabled = true) => (
+    <button
+      className="outline"
+      disabled={busy || !enabled}
+      onClick={() => setStep(n)}
+    >
+      {label}
+      <ArrowRight size={15} />
+    </button>
+  );
 
   return (
     <main className="workscroll">
@@ -399,9 +305,8 @@ export default function Builder({
           <div>
             <h1>Model Builder</h1>
             <p>
-              Build a CPU-native Logical Knowledge Model in 6 simple steps — OKF
-              structured via DeepSeek, compiled, trained and served with zero
-              runtime LLM calls.
+              Turn your documents into a Logical Knowledge Model in five steps.
+              No fine-tuning, no GPU.
             </p>
           </div>
           {activeModel && (
@@ -409,17 +314,26 @@ export default function Builder({
               <span className="pill">
                 Model: <b>{activeModel.name}</b>
               </span>
-              <span className="pill">
-                {(activeModel.workflow_mode || "simple") === "simple"
-                  ? "Simple mode"
-                  : "Governed mode"}
+              {activeDomain && (
+                <span className="pill" title={activeDomain.description}>
+                  {activeDomain.label}
+                </span>
+              )}
+              <span
+                className="pill"
+                title={
+                  governed
+                    ? "Builds need an approved revision in Rules & review"
+                    : "Compile, build and preview in one click"
+                }
+              >
+                {governed ? "Governed mode" : "Simple mode"}
               </span>
             </div>
           )}
         </div>
 
-        {/* 6-step horizontal stepper */}
-        <div className="stepper" role="tablist" aria-label="LKM build steps">
+        <div className="stepper" role="tablist" aria-label="Build steps">
           {STEPS.map(({ id, label, icon: Icon }) => {
             const active = step === id;
             const done = stepDone[id];
@@ -459,51 +373,69 @@ export default function Builder({
         {step === 1 && (
           <div className="buildergrid">
             <div className="panel pad">
-              <h2>1. Create a new LKM model</h2>
+              <h2>Create a new model</h2>
               <p className="muted">
-                Give your model a name. We’ll set up its workspace, OKF pipeline,
-                and preview endpoint automatically.
+                Give it a name and we set up its workspace and preview endpoint.
               </p>
               <label>
                 Model name
                 <input
-                  placeholder="e.g. Warranty & Returns Assistant"
+                  placeholder="e.g. Claims Policy Assistant"
                   value={modelName}
                   onChange={(e) => setModelName(e.target.value)}
                 />
               </label>
               <label>
-                Project name (leave blank to use active project)
+                New project name (optional)
                 <input
                   placeholder={
-                    space.projects.find((p) => p.id === project)?.name ||
-                    "e.g. Customer Operations"
+                    "Leave blank to use " +
+                    (space.projects.find((p) => p.id === project)?.name ||
+                      "the current project")
                   }
                   value={projectName}
                   onChange={(e) => setProjectName(e.target.value)}
                 />
               </label>
               <label>
-                Short description
+                What will it know?
                 <input
-                  placeholder="What policies, manuals, or procedures will this LKM know?"
+                  placeholder="e.g. Motor insurance claims policy and procedures"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
               </label>
+              {domains.length > 0 && (
+                <label>
+                  Industry
+                  <select
+                    aria-label="Industry"
+                    value={domain}
+                    onChange={(e) => setDomain(e.target.value)}
+                  >
+                    {domains.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                  {domainHelp(domain)}
+                </label>
+              )}
               <label>
-                Workflow mode
+                Workflow
                 <select
+                  aria-label="Workflow mode"
                   value={workflowMode}
                   onChange={(e) =>
                     setWorkflowMode(e.target.value as "simple" | "governed")
                   }
                 >
                   <option value="simple">
-                    Simple mode (recommended — 1-click compile, build & preview)
+                    Simple: one-click build and preview (recommended)
                   </option>
                   <option value="governed">
-                    Governed mode (dual reviewer sign-off & release gates)
+                    Governed: reviewer approval before each build
                   </option>
                 </select>
               </label>
@@ -511,7 +443,9 @@ export default function Builder({
                 Starter questions (optional, one per line)
                 <textarea
                   className="code"
-                  placeholder={"What is the return window?\nHow are urgent claims dispatched?"}
+                  placeholder={
+                    "What is the claim filing deadline?\nWhich documents are required?"
+                  }
                   value={sampleQs}
                   onChange={(e) => setSampleQs(e.target.value)}
                 />
@@ -522,228 +456,110 @@ export default function Builder({
                   disabled={busy || !modelName.trim()}
                   onClick={handleCreateModel}
                 >
-                  Create model & add knowledge
+                  Create model
                   <ArrowRight size={15} />
                 </button>
               </div>
             </div>
 
             <div className="panel pad">
-              <h2>Or continue an existing model</h2>
-              <p className="muted">
-                Select any model below to add OKF knowledge, recompile, rebuild,
-                test, or export.
-              </p>
-              {space.models.map((m) => {
-                const mb = space.builds.find((b) => b.model === m.id);
-                return (
-                  <button
-                    key={m.id}
-                    className={"listrow " + (m.id === mid ? "active-row" : "")}
-                    onClick={() => {
-                      setProject(m.project);
-                      setMid(m.id);
-                      setStep(2);
-                    }}
-                  >
-                    <Cpu size={17} />
-                    <span>
-                      <b>{m.name}</b>
-                      <small>
-                        {m.id} · {m.workflow_mode || "governed"}
-                        {mb?.scorecard
-                          ? ` · Grade ${mb.scorecard.grade} (${mb.scorecard.overall_score}/100)`
-                          : ""}
-                      </small>
-                    </span>
-                    <ArrowRight size={14} />
-                  </button>
-                );
-              })}
-              {!space.models.length && (
-                <p className="muted">No models yet. Create your first one on the left.</p>
+              <h2>Continue an existing model</h2>
+              {activeModel ? (
+                <>
+                  <p className="muted">
+                    You are working on <b>{activeModel.name}</b>. Use the model
+                    picker at the top of the screen to switch models.
+                  </p>
+                  {domains.length > 0 && (
+                    <label>
+                      Industry
+                      <select
+                        aria-label="Model industry"
+                        disabled={busy}
+                        value={activeModel.domain || "general"}
+                        onChange={(e) => changeDomain(e.target.value)}
+                      >
+                        {domains.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.label}
+                          </option>
+                        ))}
+                      </select>
+                      {domainHelp(activeModel.domain || "general")}
+                    </label>
+                  )}
+                  <div className="actions">
+                    <button className="primary" onClick={() => setStep(2)}>
+                      Continue with {activeModel.name}
+                      <ArrowRight size={15} />
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="muted">
+                  No model in this project yet. Create your first one.
+                </p>
               )}
             </div>
           </div>
         )}
 
-        {/* STEP 2: ADD KNOWLEDGE (OKF) */}
+        {/* STEP 2: KNOWLEDGE — summary only, sources live on the Knowledge screen */}
         {step === 2 && (
-          <>
-            <div className="panel pad">
-              <div className="row between">
-                <div>
-                  <h2>2. Add knowledge sources (converted to OKF v2)</h2>
-                  <p className="muted">
-                    Every document is parsed and converted into structured Open
-                    Knowledge Format (OKF v2) with verbatim quote anchoring and
-                    number/date fidelity checks.
-                  </p>
-                </div>
-                <span className="pill">
-                  {okfStatus?.deepseek_configured
-                    ? `DeepSeek OKF active (${okfStatus.model})`
-                    : "Local OKF compiler (set DEEPSEEK_API_KEY for DeepSeek)"}
-                </span>
+          <div className="panel pad">
+            <h2>
+              Add knowledge{" "}
+              <Tip text="Every document is converted to OKF (Open Knowledge Format) with verbatim quote anchoring and number and date checks." />
+            </h2>
+            <p className="muted">
+              Upload documents or training datasets on the Knowledge screen.
+              Come back here when at least one source is ready.
+            </p>
+            <div className="stats">
+              <div>
+                <small>Sources</small>
+                <strong>{sources.length}</strong>
               </div>
-
-              <label
-                className="drop"
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  handleUpload(e.dataTransfer.files);
-                }}
-              >
-                <span className="tileicon">
-                  <Upload size={20} />
-                </span>
-                <b>Drop documents here or browse</b>
-                <small>
-                  PDF (digital & scanned OCR) · DOC · DOCX · Markdown · TXT
-                </small>
-                <input
-                  type="file"
-                  multiple
-                  disabled={busy || !mid}
-                  accept=".pdf,.doc,.docx,.md,.txt"
-                  onChange={(e) => handleUpload(e.target.files)}
-                />
-              </label>
-
-              <div className="actions between">
-                <span className="muted">
-                  {sources.length} source(s) ·{" "}
-                  {sources.filter((s) => s.status === "ready").length} verified OKF
-                </span>
-                <button
-                  className="primary"
-                  disabled={busy || !sources.some((s) => s.status === "ready")}
-                  onClick={() => setStep(3)}
-                >
-                  Continue to Compile
-                  <ArrowRight size={15} />
-                </button>
+              <div>
+                <small>Ready</small>
+                <strong>{readySources.length}</strong>
+              </div>
+              <div>
+                <small>Fidelity warnings</small>
+                <strong>{warnings}</strong>
               </div>
             </div>
-
-            {sources.length > 0 && (
-              <div className="panel">
-                {sources.map((s) => {
-                  const ver = s.verification;
-                  const warns = ver?.fidelity_warnings?.length || 0;
-                  return (
-                    <button
-                      key={s.id}
-                      className={
-                        "listrow " + (selectedSrc === s.id ? "active-row" : "")
-                      }
-                      onClick={() => setSelectedSrc(s.id)}
-                    >
-                      <FileText size={17} />
-                      <span>
-                        <b>{s.name}</b>
-                        <small>
-                          {s.blocks?.length || 0} OKF sections ·{" "}
-                          {s.okf_provider || "raw"}
-                          {ver
-                            ? ` · ${Math.round((ver.grounded_ratio || 0) * 100)}% anchored`
-                            : ""}
-                        </small>
-                      </span>
-                      <i>
-                        {s.status === "okf_pending"
-                          ? "OKF pending"
-                          : warns > 0
-                            ? `${warns} warning(s)`
-                            : s.status === "ready"
-                              ? "Passed evidence checks"
-                              : s.status}
-                      </i>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {chosenSrc && (
-              <div className="panel pad">
-                <div className="row between">
-                  <h2>OKF Editor · {chosenSrc.name}</h2>
-                  <div className="actions">
-                    {okfStatus?.deepseek_configured && (
-                      <button
-                        className="outline"
-                        disabled={busy}
-                        onClick={() => handleReconvertOkf(chosenSrc.id)}
-                      >
-                        <RefreshCw size={14} />
-                        {chosenSrc.status === "okf_pending"
-                          ? "Retry DeepSeek OKF"
-                          : "Re-convert via DeepSeek"}
-                      </button>
-                    )}
-                    {chosenSrc.okf_markdown && (
-                      <a
-                        className="outline"
-                        href={root + "/sources/" + chosenSrc.id + "/okf"}
-                        download={
-                          chosenSrc.name.replace(/\.[^.]+$/, "") + ".okf.md"
-                        }
-                      >
-                        <Download size={14} />
-                        .okf.md
-                      </a>
-                    )}
-                    <button
-                      className="primary"
-                      disabled={busy || !okfDraft.trim()}
-                      onClick={handleSaveOkf}
-                    >
-                      <Save size={14} />
-                      Save OKF
-                    </button>
-                  </div>
-                </div>
-                {chosenSrc.okf_error && (
-                  <div className="alert">
-                    <span>DeepSeek OKF error: {chosenSrc.okf_error}</span>
-                  </div>
-                )}
-                {chosenSrc.verification?.fidelity_warnings?.length > 0 && (
-                  <div className="warnbox">
-                    <b>
-                      <AlertTriangle size={14} /> Fidelity check warnings
-                    </b>
-                    {chosenSrc.verification.fidelity_warnings.map(
-                      (w: Row, i: number) => (
-                        <small key={i}>
-                          [{w.section_id}] {w.reason}
-                        </small>
-                      ),
-                    )}
-                  </div>
-                )}
-                <textarea
-                  className="code tall okfedit"
-                  aria-label="OKF Markdown editor"
-                  value={okfDraft}
-                  onChange={(e) => setOkfDraft(e.target.value)}
-                  placeholder="---&#10;okf: 2&#10;type: policy&#10;---"
-                />
-              </div>
-            )}
-          </>
+            <p className="muted">
+              <small>
+                {okfStatus?.deepseek_configured
+                  ? `OKF conversion: ${okfStatus.model}`
+                  : "OKF conversion: local compiler (set DEEPSEEK_API_KEY to use DeepSeek)"}
+              </small>
+            </p>
+            <div className="actions">
+              <button
+                className="primary"
+                disabled={!mid}
+                onClick={() => go("Knowledge")}
+              >
+                <BookOpen size={15} />
+                {sources.length ? "Review sources" : "Add documents"}
+              </button>
+              {next(3, "Continue to Compile", readySources.length > 0)}
+            </div>
+          </div>
         )}
 
         {/* STEP 3: COMPILE */}
         {step === 3 && (
           <div className="panel pad">
-            <h2>3. Compile knowledge into LKM structures</h2>
+            <h2>
+              Compile knowledge{" "}
+              <Tip text="Combines verified sources into a concept graph, typed rules, synthetic questions, an answer bank and automatic tests." />
+            </h2>
             <p className="muted">
-              Combines all verified OKF sources into a unified concept graph,
-              typed rule AST, doc2query synthetic questions, answer bank, rule
-              explanation templates, and automatic evaluation tests.
+              Turns your ready sources into the structures the model reasons
+              with.
             </p>
             <label className="checkrow">
               <input
@@ -753,9 +569,12 @@ export default function Builder({
                 onChange={(e) => setUseTeacher(e.target.checked)}
               />
               <span>
-                Run DeepSeek build-time Teacher enrichment (generates extra goal
-                paraphrases, doc2query questions, slot synonyms & explanation
-                templates — cached, never called at runtime)
+                Teacher enrichment: generate extra paraphrases, questions and
+                synonyms at build time
+                {okfStatus?.deepseek_configured
+                  ? ""
+                  : " (needs DEEPSEEK_API_KEY)"}
+                . Never called at runtime.
               </span>
             </label>
             <div className="actions">
@@ -767,51 +586,34 @@ export default function Builder({
                 <Cpu size={15} />
                 Compile knowledge
               </button>
-              {compileReport && (
-                <button
-                  className="outline"
-                  disabled={busy}
-                  onClick={() => setStep(4)}
-                >
-                  Continue to Build Model
-                  <ArrowRight size={15} />
-                </button>
-              )}
+              {compileReport && next(4, "Continue to Build & test")}
             </div>
 
             {compileReport && (
               <>
                 <div className="stats">
-                  <div className="panel">
-                    <strong>{compileReport.concepts ?? 0}</strong>
-                    <small>OKF concepts</small>
-                  </div>
-                  <div className="panel">
-                    <strong>{compileReport.rules ?? 0}</strong>
-                    <small>Typed logic rules</small>
-                  </div>
-                  <div className="panel">
-                    <strong>{compileReport.questions ?? 0}</strong>
-                    <small>Synthetic questions</small>
-                  </div>
-                  <div className="panel">
-                    <strong>{compileReport.goals ?? 0}</strong>
-                    <small>Primary goals</small>
-                  </div>
-                  <div className="panel">
-                    <strong>{compileReport.grounded_pct ?? 100}%</strong>
-                    <small>Source anchored</small>
-                  </div>
-                  <div className="panel">
-                    <strong>{compileReport.auto_tests ?? 0}</strong>
-                    <small>Auto eval tests</small>
-                  </div>
+                  {[
+                    ["Concepts", compileReport.concepts ?? 0],
+                    ["Rules", compileReport.rules ?? 0],
+                    ["Synthetic questions", compileReport.questions ?? 0],
+                    ["Goals", compileReport.goals ?? 0],
+                    [
+                      "Source anchored",
+                      (compileReport.grounded_pct ?? 100) + "%",
+                    ],
+                    ["Auto tests", compileReport.auto_tests ?? 0],
+                  ].map(([label, n]) => (
+                    <div key={label}>
+                      <small>{label}</small>
+                      <strong>{n}</strong>
+                    </div>
+                  ))}
                 </div>
                 <p className="muted">
                   Sources compiled: {compileReport.sources_compiled}/
                   {compileReport.sources_total} · Teacher:{" "}
-                  <code>{compileReport.teacher_status}</code> · Concept graph
-                  edges: {compileReport.edges ?? 0}
+                  <code>{compileReport.teacher_status}</code> · Graph edges:{" "}
+                  {compileReport.edges ?? 0}
                 </p>
                 {compileReport.warnings?.length > 0 && (
                   <div className="warnbox">
@@ -833,35 +635,54 @@ export default function Builder({
           </div>
         )}
 
-        {/* STEP 4: BUILD MODEL */}
+        {/* STEP 4: BUILD & TEST */}
         {step === 4 && (
           <div className="panel pad">
-            <h2>4. Build & train CPU LKM artifact</h2>
+            <h2>
+              Build & test{" "}
+              <Tip text="Trains the CPU intent classifiers and reranker, builds the hybrid search index, runs automatic evaluation, signs the .lkm archive and publishes a :preview endpoint." />
+            </h2>
             <p className="muted">
-              Trains deterministic CPU dialogue-act and intent classifiers,
-              builds the hybrid BM25F + doc2query + TF-IDF index and learned
-              reranker, runs automatic evaluation, signs the <code>.lkm</code>{" "}
-              v2 archive, and publishes a live <code>:preview</code> endpoint.
+              Produces a signed model build with a quality score and a live
+              preview you can chat with.
             </p>
+            {governed && (
+              <div className="warnbox">
+                <b>
+                  <ShieldCheck size={14} /> Governed model
+                </b>
+                <small>
+                  A reviewer must approve the current revision before it can be
+                  built.{" "}
+                  <button
+                    className="textlink inline"
+                    onClick={() => go("Rules & review")}
+                  >
+                    Open Rules & review
+                  </button>
+                </small>
+              </div>
+            )}
             <div className="actions">
               <button
                 className="primary"
                 disabled={busy || !mid}
-                onClick={handleQuickBuild}
+                onClick={handleBuild}
               >
                 <Hammer size={15} />
-                Build LKM model
+                Build model
               </button>
               {previewAlias && (
                 <button
                   className="outline"
                   disabled={busy}
-                  onClick={() => setStep(5)}
+                  onClick={() => openPlayground(previewAlias)}
                 >
+                  <MessageSquare size={15} />
                   Test in Playground
-                  <ArrowRight size={15} />
                 </button>
               )}
+              {latestBuild && next(5, "Continue to Export")}
             </div>
 
             {scorecard && (
@@ -870,344 +691,90 @@ export default function Builder({
                   <span className="grade">{scorecard.grade}</span>
                   <div>
                     <strong>{scorecard.overall_score} / 100</strong>
-                    <small>LKM Quality Score</small>
+                    <small>Quality score</small>
                   </div>
                 </div>
                 <div className="stats">
-                  <div className="panel">
-                    <strong>
-                      {Math.round((scorecard.intent_accuracy || 0) * 100)}%
-                    </strong>
-                    <small>Intent accuracy ({scorecard.intent_total})</small>
-                  </div>
-                  <div className="panel">
-                    <strong>
-                      {Math.round((scorecard.retrieval_recall_at_5 || 0) * 100)}%
-                    </strong>
-                    <small>
-                      Retrieval Recall@5 ({scorecard.retrieval_total})
-                    </small>
-                  </div>
-                  <div className="panel">
-                    <strong>{scorecard.retrieval_mrr ?? 0}</strong>
-                    <small>Retrieval MRR</small>
-                  </div>
-                  <div className="panel">
-                    <strong>
-                      {Math.round((scorecard.groundedness || 0) * 100)}%
-                    </strong>
-                    <small>Groundedness</small>
-                  </div>
-                  <div className="panel">
-                    <strong>
-                      {scorecard.functional_passed}/{scorecard.functional_total}
-                    </strong>
-                    <small>Rule boundary tests</small>
-                  </div>
-                  <div className="panel">
-                    <strong>{previewAlias ? "Live" : "—"}</strong>
-                    <small>{previewAlias || "No preview alias"}</small>
-                  </div>
+                  {[
+                    [
+                      `Intent accuracy (${scorecard.intent_total})`,
+                      Math.round((scorecard.intent_accuracy || 0) * 100) + "%",
+                    ],
+                    [
+                      `Retrieval recall@5 (${scorecard.retrieval_total})`,
+                      Math.round((scorecard.retrieval_recall_at_5 || 0) * 100) +
+                        "%",
+                    ],
+                    ["Retrieval MRR", scorecard.retrieval_mrr ?? 0],
+                    [
+                      "Groundedness",
+                      Math.round((scorecard.groundedness || 0) * 100) + "%",
+                    ],
+                    [
+                      "Rule boundary tests",
+                      `${scorecard.functional_passed}/${scorecard.functional_total}`,
+                    ],
+                    ...(scorecard.unseen_question_total
+                      ? [
+                          [
+                            `Unseen questions top-1 (${scorecard.unseen_question_total})`,
+                            Math.round(
+                              (scorecard.unseen_top1_accuracy || 0) * 100,
+                            ) + "%",
+                          ],
+                          [
+                            "Unseen questions recall@5",
+                            Math.round(
+                              (scorecard.unseen_recall_at_5 || 0) * 100,
+                            ) + "%",
+                          ],
+                        ]
+                      : []),
+                    ["Preview", previewAlias ? "Live" : "—"],
+                  ].map(([label, n]) => (
+                    <div key={label}>
+                      <small>{label}</small>
+                      <strong>{n}</strong>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
           </div>
         )}
 
-        {/* STEP 5: TEST PLAYGROUND */}
+        {/* STEP 5: EXPORT */}
         {step === 5 && (
           <div className="panel pad">
-            <div className="row between">
-              <div>
-                <h2>5. Test Playground · {previewAlias || "Build first"}</h2>
-                <p className="muted">
-                  Ask natural questions, follow-ups, &ldquo;what if&rdquo;
-                  scenarios, or test structured JSON output. Every turn runs
-                  100% on CPU with full NLU, retrieval, and citation tracing.
-                </p>
-              </div>
-              <div className="actions">
-                {previewAlias && (
-                  <button
-                    className="outline"
-                    onClick={() => openPlayground(previewAlias)}
-                  >
-                    Open full Playground
-                  </button>
-                )}
-                <button
-                  className="primary"
-                  disabled={!latestBuild}
-                  onClick={() => setStep(6)}
-                >
-                  Continue to Export
-                  <ArrowRight size={15} />
-                </button>
-              </div>
-            </div>
-
-            {!previewAlias ? (
-              <p className="muted">
-                Build the model in Step 4 first to launch its live preview.
-              </p>
-            ) : (
-              <>
-                <div className="modebar">
-                  <button
-                    className={"pillbtn " + (!jsonMode ? "active" : "")}
-                    onClick={() => setJsonMode(false)}
-                  >
-                    Natural Text
-                  </button>
-                  <button
-                    className={"pillbtn " + (jsonMode ? "active" : "")}
-                    onClick={() => setJsonMode(true)}
-                  >
-                    <Braces size={13} />
-                    Structured JSON
-                  </button>
-                  <select
-                    aria-label="Response style"
-                    value={chatStyle}
-                    onChange={(e) => setChatStyle(e.target.value)}
-                  >
-                    <option value="normal">Style: Normal</option>
-                    <option value="concise">Style: Concise</option>
-                    <option value="detailed">Style: Detailed</option>
-                    <option value="bullets">Style: Bullet points</option>
-                  </select>
-                  <select
-                    aria-label="Thinking mode"
-                    value={thinkMode}
-                    onChange={(e) =>
-                      setThinkMode(
-                        e.target.value as "auto" | "fast" | "deep" | "off",
-                      )
-                    }
-                  >
-                    <option value="auto">SLM + LKM: Auto</option>
-                    <option value="fast">SLM + LKM: Fast</option>
-                    <option value="deep">SLM + LKM: Deep Think</option>
-                    <option value="off">LKM Only (No SLM)</option>
-                  </select>
-                  <button
-                    className="outline"
-                    onClick={() => {
-                      setTurns([]);
-                      setChatCid("");
-                      setOpenTraceIdx(null);
-                    }}
-                  >
-                    Reset chat
-                  </button>
-                </div>
-
-                {prompts.length > 0 && turns.length === 0 && (
-                  <div className="chiprow">
-                    {prompts.map((p, i) => (
-                      <button
-                        key={i}
-                        className="chip"
-                        onClick={() => handleChatSend(p)}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <div className="minichat">
-                  {turns.map((t, i) => {
-                    const pipe = t.proof?.result?.pipeline;
-                    return (
-                      <div key={i} className={"miniturn " + t.role}>
-                        <div className="minibubble">
-                          {jsonMode && t.role === "assistant" ? (
-                            <pre>{t.text}</pre>
-                          ) : (
-                            <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>
-                              {t.text}
-                            </p>
-                          )}
-                          {t.role === "assistant" && (
-                            <div className="feedbackrow">
-                              <button
-                                className={
-                                  "iconbtn " + (t.rated === "up" ? "on" : "")
-                                }
-                                title="Good answer (save to test suite)"
-                                onClick={() => handleFeedback(i, "up")}
-                              >
-                                <ThumbsUp size={13} />
-                              </button>
-                              <button
-                                className={
-                                  "iconbtn " + (t.rated === "down" ? "on" : "")
-                                }
-                                title="Flag answer"
-                                onClick={() => handleFeedback(i, "down")}
-                              >
-                                <ThumbsDown size={13} />
-                              </button>
-                              {t.proof && (
-                                <button
-                                  className="textlink"
-                                  onClick={() =>
-                                    setOpenTraceIdx(openTraceIdx === i ? null : i)
-                                  }
-                                >
-                                  {openTraceIdx === i
-                                    ? "Hide pipeline trace"
-                                    : "Inspect NLU · RAG · Proof"}
-                                </button>
-                              )}
-                            </div>
-                          )}
-                          {openTraceIdx === i && pipe && (
-                            <div className="pipegrid">
-                              {pipe.nlu && (
-                                <div className="pipecard">
-                                  <b>NLU Understanding</b>
-                                  <small>
-                                    Act: <code>{pipe.nlu.dialogue_act}</code> (
-                                    {Math.round(
-                                      (pipe.nlu.act_confidence || 0) * 100,
-                                    )}
-                                    %)
-                                  </small>
-                                  <small>
-                                    Route: <code>{pipe.nlu.route}</code>
-                                    {pipe.nlu.goal
-                                      ? ` → ${pipe.nlu.goal}`
-                                      : ""}
-                                  </small>
-                                  {pipe.nlu.new_slots &&
-                                    Object.keys(pipe.nlu.new_slots).length >
-                                      0 && (
-                                      <small>
-                                        Slots:{" "}
-                                        <code>
-                                          {JSON.stringify(pipe.nlu.new_slots)}
-                                        </code>
-                                      </small>
-                                    )}
-                                </div>
-                              )}
-                              {pipe.retrieval && (
-                                <div className="pipecard">
-                                  <b>Hybrid RAG + Reranker</b>
-                                  <small>
-                                    Top score: {pipe.retrieval.top_score} (min{" "}
-                                    {pipe.retrieval.threshold})
-                                  </small>
-                                  {(pipe.retrieval.candidates || [])
-                                    .slice(0, 3)
-                                    .map((c: Row) => (
-                                      <small key={c.id}>
-                                        {c.title} [{c.id}] · {c.score}
-                                      </small>
-                                    ))}
-                                </div>
-                              )}
-                              {pipe.composition && (
-                                <div className="pipecard">
-                                  <b>Composer</b>
-                                  <small>
-                                    Frame: <code>{pipe.composition.frame}</code>{" "}
-                                    · Style:{" "}
-                                    <code>{pipe.composition.style}</code>
-                                  </small>
-                                  {(pipe.composition.reasons || []).map(
-                                    (r: string, ri: number) => (
-                                      <small key={ri}>{r}</small>
-                                    ),
-                                  )}
-                                </div>
-                              )}
-                              {pipe.thinking && (
-                                <div className="pipecard">
-                                  <b>SLM · {pipe.thinking.model}</b>
-                                  <small>
-                                    Stages:{" "}
-                                    <code>
-                                      {pipe.thinking.stages?.length
-                                        ? pipe.thinking.stages.join(" → ")
-                                        : pipe.thinking.skipped_reason ||
-                                          "deterministic"}
-                                    </code>
-                                  </small>
-                                  {pipe.thinking.slm_ms > 0 && (
-                                    <small>
-                                      {pipe.thinking.slm_ms} ms
-                                      {pipe.thinking.tokens_per_sec
-                                        ? ` · ${pipe.thinking.tokens_per_sec} tok/s`
-                                        : ""}
-                                    </small>
-                                  )}
-                                  {pipe.thinking.fidelity_verified !==
-                                    undefined && (
-                                    <small>
-                                      Fidelity:{" "}
-                                      {pipe.thinking.fidelity_verified
-                                        ? "Passed evidence checks"
-                                        : "Fallback to LKM"}
-                                    </small>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {turns.length === 0 && (
-                    <p className="muted">
-                      Send a message below or click a starter question above.
-                    </p>
-                  )}
-                </div>
-
-                <div className="minicompose">
-                  <input
-                    placeholder="Ask your LKM anything in its domain…"
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleChatSend();
-                      }
-                    }}
-                  />
-                  <button
-                    className="primary"
-                    disabled={busy || !chatInput.trim()}
-                    onClick={() => handleChatSend()}
-                  >
-                    <Send size={14} />
-                    Send
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* STEP 6: EXPORT MODEL */}
-        {step === 6 && (
-          <div className="panel pad">
-            <h2>6. Export & run your LKM anywhere</h2>
+            <h2>
+              Export & integrate{" "}
+              <Tip text="The .lkm file holds the signed model, OKF knowledge, concept graph, CPU classifiers, search index, reranker and answer composer." />
+            </h2>
             <p className="muted">
-              Your compiled <code>.lkm</code> package contains the signed model,
-              OKF knowledge, concept graph, CPU NLU classifiers, hybrid search
-              index, learned reranker, and answer composer in one portable file.
+              Download the model as one portable file, or call it from your app
+              with any OpenAI-compatible SDK. Create an API key in Operations →
+              Access & keys.
             </p>
+            {modelBuilds.length > 0 && (
+              <label>
+                Build
+                <select
+                  value={chosenBuild?.id || ""}
+                  onChange={(e) => setExportBuild(e.target.value)}
+                >
+                  {modelBuilds.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.digest.slice(0, 12)} · {b.status}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <div className="actions">
-              {latestBuild && (
+              {chosenBuild && (
                 <a
                   className="primary"
-                  href={root + "/builds/" + latestBuild.id + "/export"}
+                  href={root + "/builds/" + chosenBuild.id + "/export"}
                   download={`${modelSlug}.lkm`}
                 >
                   <Download size={15} />
@@ -1224,20 +791,23 @@ export default function Builder({
                   Download OKF pack (.zip)
                 </a>
               )}
-              {latestBuild && (
+              {chosenBuild && (
                 <span className="pill">
                   <CheckCircle2 size={13} /> Build{" "}
-                  {latestBuild.digest.slice(0, 12)} · {latestBuild.status}
+                  {chosenBuild.digest.slice(0, 12)} · {chosenBuild.status}
                 </span>
               )}
             </div>
+            {!latestBuild && (
+              <p className="muted">Build the model in step 4 to export it.</p>
+            )}
 
             <div className="tabs">
               {(
                 [
-                  ["cli", "Standalone CPU Server"],
-                  ["python", "OpenAI Python SDK"],
+                  ["python", "Python (OpenAI SDK)"],
                   ["curl", "cURL"],
+                  ["cli", "Standalone CPU server"],
                 ] as const
               ).map(([k, lbl]) => (
                 <button
