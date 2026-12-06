@@ -67,6 +67,9 @@ export default function Builder({
     "simple",
   );
   const [sampleQs, setSampleQs] = useState("");
+  const [domain, setDomain] = useState("general");
+  // Industry profiles; empty when the API does not offer them.
+  const [domains, setDomains] = useState<Row[]>([]);
 
   // Step 2 summary (sources are managed on the Knowledge screen)
   const [sources, setSources] = useState<Row[]>([]);
@@ -88,6 +91,9 @@ export default function Builder({
   const [prompts, setPrompts] = useState<string[]>([]);
 
   const activeModel = space.models.find((m) => m.id === mid);
+  const domainOf = (id?: string) =>
+    domains.find((d) => d.id === (id || "general"));
+  const activeDomain = domainOf(activeModel?.domain);
   const governed = (activeModel?.workflow_mode || "simple") === "governed";
   const modelBuilds = space.builds.filter((b) => b.model === mid);
   const latestBuild = modelBuilds[0];
@@ -129,6 +135,34 @@ export default function Builder({
   }, [mid]);
 
   useEffect(() => {
+    json(root + "/domains")
+      .then((d) => setDomains(Array.isArray(d) ? d : []))
+      .catch(() => setDomains([]));
+  }, []);
+
+  async function changeDomain(id: string) {
+    await runAction("Updating the industry profile…", async () => {
+      await json(root + "/models/" + mid + "/settings", "PATCH", {
+        domain: id,
+      });
+      await refresh();
+      setNotice(
+        `Industry set to ${domainOf(id)?.label || id}. Rebuild the model to apply it.`,
+      );
+    });
+  }
+
+  const domainHelp = (id: string) => {
+    const d = domainOf(id);
+    return d ? (
+      <small className="fieldhelp">
+        {d.description}
+        {d.disclaimer ? ` Answers end with: “${d.disclaimer}”` : ""}
+      </small>
+    ) : null;
+  };
+
+  useEffect(() => {
     if (previewAlias && step === 5)
       json(root + "/models/" + previewAlias + "/capabilities")
         .then((c) => setPrompts(c.prompts || []))
@@ -167,6 +201,7 @@ export default function Builder({
         description: description.trim(),
         workflow_mode: workflowMode,
         sample_questions: qs,
+        ...(domains.length ? { domain } : {}),
       });
       await refresh();
       setProject(res.project.id);
@@ -279,6 +314,11 @@ export default function Builder({
               <span className="pill">
                 Model: <b>{activeModel.name}</b>
               </span>
+              {activeDomain && (
+                <span className="pill" title={activeDomain.description}>
+                  {activeDomain.label}
+                </span>
+              )}
               <span
                 className="pill"
                 title={
@@ -365,6 +405,23 @@ export default function Builder({
                   onChange={(e) => setDescription(e.target.value)}
                 />
               </label>
+              {domains.length > 0 && (
+                <label>
+                  Industry
+                  <select
+                    aria-label="Industry"
+                    value={domain}
+                    onChange={(e) => setDomain(e.target.value)}
+                  >
+                    {domains.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                  {domainHelp(domain)}
+                </label>
+              )}
               <label>
                 Workflow
                 <select
@@ -413,6 +470,24 @@ export default function Builder({
                     You are working on <b>{activeModel.name}</b>. Use the model
                     picker at the top of the screen to switch models.
                   </p>
+                  {domains.length > 0 && (
+                    <label>
+                      Industry
+                      <select
+                        aria-label="Model industry"
+                        disabled={busy}
+                        value={activeModel.domain || "general"}
+                        onChange={(e) => changeDomain(e.target.value)}
+                      >
+                        {domains.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.label}
+                          </option>
+                        ))}
+                      </select>
+                      {domainHelp(activeModel.domain || "general")}
+                    </label>
+                  )}
                   <div className="actions">
                     <button className="primary" onClick={() => setStep(2)}>
                       Continue with {activeModel.name}
@@ -437,8 +512,8 @@ export default function Builder({
               <Tip text="Every document is converted to OKF (Open Knowledge Format) with verbatim quote anchoring and number and date checks." />
             </h2>
             <p className="muted">
-              Upload and review documents on the Knowledge screen. Come back
-              here when at least one source is ready.
+              Upload documents or training datasets on the Knowledge screen.
+              Come back here when at least one source is ready.
             </p>
             <div className="stats">
               <div>
@@ -639,6 +714,22 @@ export default function Builder({
                       "Rule boundary tests",
                       `${scorecard.functional_passed}/${scorecard.functional_total}`,
                     ],
+                    ...(scorecard.unseen_question_total
+                      ? [
+                          [
+                            `Unseen questions top-1 (${scorecard.unseen_question_total})`,
+                            Math.round(
+                              (scorecard.unseen_top1_accuracy || 0) * 100,
+                            ) + "%",
+                          ],
+                          [
+                            "Unseen questions recall@5",
+                            Math.round(
+                              (scorecard.unseen_recall_at_5 || 0) * 100,
+                            ) + "%",
+                          ],
+                        ]
+                      : []),
                     ["Preview", previewAlias ? "Live" : "—"],
                   ].map(([label, n]) => (
                     <div key={label}>

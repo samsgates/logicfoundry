@@ -79,6 +79,7 @@ export default function Workbench({
     [adminData, AD] = useState<Row[]>([]),
     [okfEdit, OE] = useState(""),
     [okfStatus, OS] = useState<Row | null>(null),
+    [datasets, DS] = useState(false),
     [thinkStatus, TS] = useState<Row | null>(null);
   const blocks: Row[] = draft?.draft.blocks || [],
     activeBlock = blocks.find((v) => v.id === focusBlock) || blocks[0];
@@ -121,10 +122,15 @@ export default function Workbench({
       json(root + "/thinking/status")
         .then(TS)
         .catch(() => TS(null));
-    if (page === "Knowledge")
+    if (page === "Knowledge") {
       json(root + "/okf/status")
         .then(OS)
         .catch(() => OS(null));
+      // Servers that offer industry profiles also compile training datasets.
+      json(root + "/domains")
+        .then(() => DS(true))
+        .catch(() => DS(false));
+    }
     BI(builds[0]?.id || "");
     AM(deploys[0]?.id || "");
     return () => {
@@ -258,13 +264,23 @@ export default function Workbench({
               <b>Upload knowledge sources</b>
               <small>Drop files here or choose from your device</small>
               <small>
-                PDF (digital and scanned) · DOC · DOCX · Markdown · TXT
+                Documents: PDF (digital and scanned) · DOC · DOCX · Markdown ·
+                TXT
               </small>
+              {datasets && (
+                <small>
+                  Training datasets: JSONL · NDJSON · JSON · CSV · TSV (question
+                  and answer records)
+                </small>
+              )}
               <input
                 type="file"
                 disabled={busy || !mid}
                 multiple
-                accept=".pdf,.doc,.docx,.md,.txt"
+                accept={
+                  ".pdf,.doc,.docx,.md,.txt" +
+                  (datasets ? ",.jsonl,.ndjson,.json,.csv,.tsv" : "")
+                }
                 onChange={(e) => upload(e.target.files)}
               />
             </label>
@@ -286,6 +302,7 @@ export default function Workbench({
               {sources.map((s) => {
                 const ver = s.verification;
                 const warns = ver?.fidelity_warnings?.length || 0;
+                const ds = ver?.dataset;
                 return (
                   <button
                     className={
@@ -301,17 +318,27 @@ export default function Workbench({
                         {s.blocks?.length || 0} evidence blocks ·{" "}
                         {Math.ceil((s.size || 0) / 1024)} KB
                         {s.okf_provider ? ` · OKF (${s.okf_provider})` : ""}
-                        {ver
-                          ? ` · ${Math.round((ver.grounded_ratio || 0) * 100)}% anchored`
-                          : ""}
+                        {ds
+                          ? ` · dataset: ${ds.records ?? 0} records → ${ds.sections ?? 0} sections` +
+                            (ds.merged_paraphrases
+                              ? `, ${ds.merged_paraphrases} paraphrases merged`
+                              : "") +
+                            (ds.heldout_questions
+                              ? `, ${ds.heldout_questions} held out for testing`
+                              : "")
+                          : ver
+                            ? ` · ${Math.round((ver.grounded_ratio || 0) * 100)}% anchored`
+                            : ""}
                       </small>
                     </span>
                     <i>
-                      {s.status === "okf_pending"
-                        ? "OKF pending"
-                        : warns > 0
-                          ? `${warns} warning(s)`
-                          : s.status}
+                      {ds?.conflicts
+                        ? `${ds.conflicts} conflicting answer(s)`
+                        : s.status === "okf_pending"
+                          ? "OKF pending"
+                          : warns > 0
+                            ? `${warns} warning(s)`
+                            : s.status}
                     </i>
                   </button>
                 );

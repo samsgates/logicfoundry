@@ -32,14 +32,16 @@ export const GUIDES: Record<string, Guide> = {
     summary:
       "The guided path from documents to a working model. Each step shows a check mark when it's done.",
     steps: [
-      "Create: name the model and pick Simple (one-click) or Governed (reviewer sign-off) mode.",
-      "Knowledge: add documents on the Knowledge screen.",
+      "Create: name the model, pick its industry (medical, banking, insurance…) and Simple or Governed mode.",
+      "Knowledge: add documents or a training dataset on the Knowledge screen. No fine-tuning needed.",
       "Compile: turn the documents into concepts, rules and synthetic questions.",
       "Build & test: train the CPU model, read its quality score, then test it in the Playground.",
       "Export: download the portable .lkm file or copy the API snippet.",
     ],
     tips: [
       "Switch between existing models with the model picker at the top of the screen.",
+      "The industry profile adds domain terminology, redacts personal data, escalates emergencies or fraud and appends the required disclaimer. Change it under Create → Continue an existing model.",
+      "Unseen-question scores test the build on dataset questions held out from compilation.",
       "Governed models need an approved revision in Rules & review before they can be built.",
     ],
   },
@@ -47,13 +49,14 @@ export const GUIDES: Record<string, Guide> = {
     summary:
       "The single place to add, inspect and correct the documents your model learns from.",
     steps: [
-      "Drop PDF, DOC, DOCX, Markdown or TXT files on the upload area.",
+      "Drop documents (PDF, DOC, DOCX, Markdown, TXT) or training datasets (JSONL, CSV, TSV, JSON) on the upload area.",
       "Click a source to see its extracted evidence blocks and its OKF (Open Knowledge Format) document.",
       "Fix any extraction mistakes in the OKF editor and save; the source is re-verified.",
       "When your sources are ready, continue to Compile in the Model Builder.",
     ],
     tips: [
       "“% anchored” is how much of the OKF text is quoted verbatim from the original document. Higher is safer.",
+      "Datasets show how many records became sections, how many paraphrases were merged, and any questions with conflicting answers.",
       "“Apply candidates” adds this source's rule candidates straight into the rule draft for manual editing.",
     ],
   },

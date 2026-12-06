@@ -1294,3 +1294,9 @@ nav > div + div {
     max-width: 120px;
   }
 }
+.fieldhelp {
+  display: block;
+  margin: -4px 0 8px;
+  color: var(--dim);
+  font-size: 12px;
+}
