@@ -64,27 +64,32 @@ export const GUIDES: Record<string, Guide> = {
   },
   "Rules & review": {
     summary:
-      "Edit the model's typed rules directly and approve revisions. Use this for Governed models or fine control.",
+      "Check what the model will decide and sign off on it. Follow the four steps across the top of the screen.",
     steps: [
-      "Rules: edit goals, rules, source dispositions and examples as JSON, then save the draft.",
-      "Review: mark each source passage as approved, illustrative, reference or excluded.",
-      "Approve the revision with a reviewer identity (switch identity in the profile menu).",
-      "Build the approved revision in Model Builder → Build & test.",
+      "Check the rules: each goal lists its rules in plain language (If … then …) with the source passages they cite.",
+      "Classify passages: mark each source passage “Use for answers”, “Example only”, “Reference” or “Exclude”, then save. Authors do this.",
+      "Approve: a reviewer who did not make the revision approves it once every check on the list is green.",
+      "Build: open Model Builder › Build & test to build the approved revision.",
     ],
     tips: [
-      "Saving the draft creates a new revision; approval always applies to one exact revision.",
+      "Simple-mode models approve every passage automatically when you build, so this screen is optional for them.",
+      "With demo identities, switch between author and reviewer in the profile menu at the bottom of the sidebar.",
+      "Any edit creates a new revision that needs approval again.",
+      "Power users can edit the full definition as JSON under “Advanced”.",
     ],
   },
   Evaluations: {
-    summary: "Check that a build answers correctly before you deploy it.",
+    summary:
+      "Prove a build answers correctly before you deploy it. Only qualified builds (every test case passes) can be deployed.",
     steps: [
-      "Pick a build. The newest build is selected by default.",
-      "Run the case suite: each case lists facts and the expected outcome.",
-      "Use “Find changed cases” to compare the current draft with that build.",
-      "Use “Test a single case” to evaluate one goal with your own facts against a deployment.",
+      "Choose a build. The newest is selected. “What changed since this build?” lists cases the current draft answers differently.",
+      "Prepare test cases: each case is a goal, its inputs, and the answer you expect. Add, edit or remove cases with the form.",
+      "Run the evaluation and read the results table. Failed rows show what the model answered instead.",
+      "Use “Try one case” to explore an answer, then “Add as test case” to keep it.",
     ],
     tips: [
-      "Thumbs-up answers from the Playground are added to the case suite automatically.",
+      "Thumbs-up answers in the Playground are added to the test cases automatically.",
+      "“Save cases to the model” keeps your cases for future builds. It creates a new revision.",
     ],
   },
   Deployments: {
@@ -106,6 +111,7 @@ export const GUIDES: Record<string, Guide> = {
     steps: [
       "Health: start or benchmark the local SLM engine (llama.cpp) and watch worker jobs.",
       "Access & keys: grant people a role on this project, create API keys and read the audit log.",
+      "Projects & models: see every project and model, and delete a model (with its sources, builds, deployments and evaluations) or a whole project (its models are deleted first).",
       "Connectors: register an HTTP tool that rules can call (administrator only).",
       "Use outside LogicFoundry: download a build, copy the signing key, then install the lkm Python library and run `lkm serve model.lkm` to serve it as an OpenAI-compatible API with Qwen3 or any small LLM.",
     ],
@@ -113,6 +119,7 @@ export const GUIDES: Record<string, Guide> = {
       "lkm runs the same engine and input rules as this workspace, so an exported build makes the same decisions on your server.",
       "Pair it with Qwen3 on llama.cpp (downloaded for you), Ollama, vLLM or any OpenAI-compatible API, or run it with no LLM at all.",
       "The complete guide is docs/LKM_LIBRARY.md in the repository, linked from the tab.",
+      "Deleting asks you to type the id and lists exactly what will be removed. Only the project owner or an administrator can delete a project.",
     ],
   },
 };

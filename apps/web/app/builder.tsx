@@ -494,6 +494,22 @@ export default function Builder({
                       <ArrowRight size={15} />
                     </button>
                   </div>
+                  <p className="muted small">
+                    To delete a model or a project, open{" "}
+                    <button
+                      className="textlink inline"
+                      onClick={() => {
+                        sessionStorage.setItem(
+                          "lf-ops-tab",
+                          "Projects & models",
+                        );
+                        go("Operations");
+                      }}
+                    >
+                      Operations › Projects & models
+                    </button>
+                    .
+                  </p>
                 </>
               ) : (
                 <p className="muted">

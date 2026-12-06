@@ -44,46 +44,59 @@ def exercise(page, root):
     )
     page.get_by_role("button", name="Apply candidates").click()
     result("Candidates added")
+    def step(name):
+        page.locator(".stepper.flow").get_by_role("tab", name=name).click()
+
+    def approve():
+        identity("reviewer")
+        nav("Rules & review")
+        step("Approve")
+        page.get_by_role("button", name="Approve revision").click()
+        result("Revision approved")
+
+    def cases(expected, edit=False):
+        nav("Evaluations")
+        step("Prepare test cases")
+        if edit:
+            page.get_by_role("button", name="Edit", exact=True).first.click()
+        else:
+            page.get_by_role("button", name="Add a test case").click()
+            page.get_by_label("priority", exact=True).fill("4")
+        page.get_by_label("Expected answer (JSON)").fill(
+            json.dumps({"result": expected})
+        )
+        page.get_by_role(
+            "button", name="Update case" if edit else "Add case", exact=True
+        ).click()
+        page.get_by_role("button", name="Save cases to the model").click()
+        result("Test cases saved")
+
+    # Rules & review: rules read as plain language, then classify passages.
     nav("Rules & review")
-    tab("Rules")
-    editor = page.get_by_label("Typed rules, source dispositions and examples")
-    editor.wait_for()
-    m = json.loads(editor.input_value())
-    assert len(m["rules"]) == 2
-    for b in m["blocks"]:
-        b["disposition"] = "approved"
-    m["examples"] = [
-        {
-            "goal": "dispatch",
-            "facts": {"priority": 4},
-            "status": "answered",
-            "output": {"result": "deliberately wrong"},
-        }
-    ]
-    editor.fill(json.dumps(m))
-    page.get_by_role("button", name="Save draft").click()
-    result("Draft saved")
-    identity("reviewer")
-    tab("Review")
-    page.get_by_role("button", name="Approve revision").click()
-    result("Revision approved")
+    page.locator(".goalcard").filter(has_text="dispatch").first.wait_for()
+    assert page.locator(".goalcard .rule").count() >= 2
+    step("Classify passages")
+    page.get_by_role("button", name="Use all unclassified for answers").click()
+    page.get_by_role("button", name="Save classifications").click()
+    result("Classifications saved")
+    # Evaluations: a deliberately wrong expected answer fails the build.
+    cases("deliberately wrong")
+    approve()
     build()
     nav("Evaluations")
+    step("Prepare test cases")
     page.get_by_role("button", name="Run evaluation").click()
-    result('"qualified": false')
+    page.get_by_text("Not qualified", exact=True).wait_for(timeout=60000)
+    page.locator("tr.failrow").first.wait_for()
+    # Fix the expectation, approve and rebuild: now it qualifies.
     identity("author")
-    nav("Rules & review")
-    tab("Rules")
-    m = json.loads(editor.input_value())
-    m["examples"][0]["output"]["result"] = "expedited"
-    editor.fill(json.dumps(m))
-    page.get_by_role("button", name="Save draft").click()
-    result("Draft saved")
-    identity("reviewer")
-    tab("Review")
-    page.get_by_role("button", name="Approve revision").click()
-    result("Revision approved")
+    cases("expedited", edit=True)
+    approve()
     build()
+    nav("Evaluations")
+    step("Prepare test cases")
+    page.get_by_role("button", name="Run evaluation").click()
+    page.get_by_text("Qualified", exact=True).wait_for(timeout=60000)
     identity("operator")
     nav("Deployments")
     page.get_by_role("button", name="Deploy build").click()
@@ -101,3 +114,13 @@ def exercise(page, root):
     release("staging").get_by_text("Generation 2", exact=True).wait_for()
     release("staging").get_by_role("button", name="Roll back").click()
     release("staging").get_by_text("Generation 3", exact=True).wait_for()
+    # Delete the model from Operations › Projects & models.
+    identity("author")
+    nav("Operations")
+    tab("Projects & models")
+    page.get_by_role("button", name="Delete model Browser desk").click()
+    page.get_by_text("will stop answering", exact=False).wait_for()
+    page.get_by_label("Confirm id").fill("browser-desk")
+    page.get_by_role("button", name="Delete model permanently").click()
+    result("Deleted model Browser desk")
+    assert page.get_by_role("button", name="Delete model Browser desk").count() == 0

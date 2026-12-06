@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   Upload,
   FileText,
-  Play,
   GitBranch,
   ArrowDownToLine,
   ArrowRight,
@@ -16,10 +15,11 @@ import {
   Hammer,
 } from "lucide-react";
 import { json, root, waitJob, Row, Space } from "./client";
-import { evaluateModel, EvaluationInput } from "./sdk";
 import { Tip } from "./guide";
 import { DatasetImport, DatasetStructure } from "./knowledge";
 import LibraryGuide from "./library";
+import { RulesReview, Evaluations } from "./review";
+import ManageProjects from "./manage";
 
 const DATASET_RE = /\.(jsonl|ndjson|json|csv|tsv)$/i;
 
@@ -31,6 +31,7 @@ type Props = {
   mid: string;
   go: (page: string) => void;
   toBuilder: (step: number) => void;
+  onDeleted: (kind: "model" | "project", id: string) => Promise<void>;
   refresh: () => Promise<Space>;
 };
 const pretty = (x: unknown) => JSON.stringify(x, null, 2);
@@ -45,8 +46,10 @@ const ROLES = [
 const SUBTITLES: Record<string, string> = {
   Knowledge:
     "Add, import, correct and remove the documents and datasets your model learns from.",
-  "Rules & review": "Edit the model's typed rules and approve revisions.",
-  Evaluations: "Check that a build answers correctly before you deploy it.",
+  "Rules & review":
+    "Check what the model will decide, classify its source passages, and approve the revision.",
+  Evaluations:
+    "Test a build against cases with known answers before you deploy it.",
   Deployments: "Release a build to an environment, or roll back.",
   Operations:
     "Engine health, background jobs, access, API keys, connectors, and running models outside LogicFoundry.",
@@ -54,45 +57,39 @@ const SUBTITLES: Record<string, string> = {
 export default function Workbench({
   page,
   space,
+  user,
   project,
   mid,
   go,
   toBuilder,
+  onDeleted,
   refresh,
 }: Props) {
   const [sources, SS] = useState<Row[]>([]),
     [draft, D] = useState<Row | null>(null),
-    [raw, R] = useState(""),
     [out, O] = useState<unknown>(null),
     [err, E] = useState(""),
     [busy, B] = useState(false),
     [selected, F] = useState(""),
-    [casejson, C] = useState("[]"),
     [bid, BI] = useState(""),
     [env, ENV] = useState("staging"),
-    [tab, T] = useState(page === "Operations" ? "Health" : "Rules"),
-    [goal, G] = useState(""),
-    [facts, FA] = useState("{}"),
-    [mode, M] = useState("inspect"),
-    [envmodel, AM] = useState(""),
+    [tab, T] = useState(
+      (page === "Operations" &&
+        typeof window !== "undefined" &&
+        sessionStorage.getItem("lf-ops-tab")) ||
+        "Health",
+    ),
     [toolRaw, TR] = useState(
       '{"name":"get_portal_outage","project":"lab","effect":"read"}',
     ),
-    [keyname, K] = useState(""),
-    [why, W] = useState("Reviewed the source clauses and affected cases.");
-  const [focusBlock, FB] = useState(""),
-    [member, MB] = useState(""),
+    [keyname, K] = useState("");
+  const [member, MB] = useState(""),
     [memberRole, MR] = useState("author"),
     [adminData, AD] = useState<Row[]>([]),
     [okfEdit, OE] = useState(""),
     [okfStatus, OS] = useState<Row | null>(null),
     [datasets, DS] = useState(false),
     [thinkStatus, TS] = useState<Row | null>(null);
-  const blocks: Row[] = draft?.draft.blocks || [],
-    activeBlock = blocks.find((v) => v.id === focusBlock) || blocks[0];
-  const sourceRules: Row[] = (draft?.draft.rules || []).filter((v: Row) =>
-    v.evidence_ids.includes(activeBlock?.id),
-  );
   const builds = space.builds.filter((b) => b.model === mid),
     deploys = space.deployments.filter((v) => v.model === mid);
   const loadGeneration = useRef(0);
@@ -116,9 +113,6 @@ export default function Workbench({
       );
       SS(s);
       D(d);
-      R(pretty(d.draft));
-      C(pretty(d.draft.examples));
-      G(Object.keys(d.draft.goals)[0] || "");
     } finally {
       if (generation === loadGeneration.current) setLoadingDraft(false);
     }
@@ -139,7 +133,6 @@ export default function Workbench({
         .catch(() => DS(false));
     }
     BI(builds[0]?.id || "");
-    AM(deploys[0]?.id || "");
     return () => {
       loadGeneration.current += 1;
     };
@@ -182,6 +175,7 @@ export default function Workbench({
           key={s}
           onClick={() => {
             T(s);
+            sessionStorage.setItem("lf-ops-tab", s);
             O(null);
             E("");
           }}
@@ -615,321 +609,13 @@ export default function Workbench({
         )}
 
         {/* RULES & REVIEW */}
-        {page === "Rules & review" && mid && (
-          <>
-            {tabs(["Rules", "Review"])}
-            {tab === "Rules" && draft && (
-              <>
-                <div className="stats">
-                  {[
-                    ["Goals", Object.keys(draft.draft.goals).length],
-                    ["Rules", draft.draft.rules.length],
-                    ["Evidence blocks", draft.draft.blocks.length],
-                    ["Test cases", draft.draft.examples?.length || 0],
-                  ].map(([label, n]) => (
-                    <div key={label}>
-                      <small>{label}</small>
-                      <strong>{n}</strong>
-                    </div>
-                  ))}
-                </div>
-                <div className="panel pad">
-                  <div className="row">
-                    <h2>
-                      Model definition{" "}
-                      <Tip text="JSON with goals, typed rules, source blocks with their review disposition, and example test cases." />
-                    </h2>
-                    <i>Revision {draft.rev}</i>
-                  </div>
-                  <label>
-                    Typed rules, source dispositions and examples
-                    <textarea
-                      className="code tall"
-                      spellCheck={false}
-                      value={raw}
-                      onChange={(e) => R(e.target.value)}
-                    />
-                  </label>
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() =>
-                      run(async () => {
-                        await json(
-                          root + "/models/" + mid + "/draft",
-                          "PATCH",
-                          { draft: JSON.parse(raw) },
-                          { "If-Match": String(draft.rev) },
-                        );
-                        return "Draft saved.";
-                      }, true)
-                    }
-                  >
-                    Save draft
-                  </button>
-                </div>
-              </>
-            )}
-            {tab === "Review" && draft && (
-              <div className="panel pad">
-                <h2>
-                  Review revision {draft.rev}{" "}
-                  <Tip text="Approved passages drive answers. Illustrative and reference passages are cited only. Excluded passages are ignored." />
-                </h2>
-                <p className="muted">
-                  Set a disposition for each passage, then approve the revision
-                  with a separate reviewer identity.
-                </p>
-                {draft.draft.blocks.map((b: Row) => (
-                  <div className="clause" key={b.id}>
-                    <small>{b.id}</small>
-                    <p>{b.text}</p>
-                    <select
-                      aria-label={"Disposition " + b.id}
-                      value={b.disposition}
-                      onChange={(e) => {
-                        const changed = structuredClone(draft);
-                        changed.draft.blocks.find(
-                          (x: Row) => x.id === b.id,
-                        ).disposition = e.target.value;
-                        D(changed);
-                        R(pretty(changed.draft));
-                      }}
-                    >
-                      {[
-                        "unreviewed",
-                        "approved",
-                        "illustrative",
-                        "reference",
-                        "excluded",
-                      ].map((v) => (
-                        <option key={v}>{v}</option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
-                <div className="actions">
-                  <button
-                    className="outline"
-                    onClick={() =>
-                      run(async () => {
-                        await json(
-                          root + "/models/" + mid + "/draft",
-                          "PATCH",
-                          draft.draft,
-                          { "If-Match": String(draft.rev) },
-                        );
-                        return "Dispositions saved.";
-                      }, true)
-                    }
-                  >
-                    Save dispositions
-                  </button>
-                </div>
-                {activeBlock && (
-                  <div className="reviewpair">
-                    <section>
-                      <label>
-                        Source passage
-                        <select
-                          value={activeBlock.id}
-                          onChange={(e) => FB(e.target.value)}
-                        >
-                          {blocks.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.id}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <p>{activeBlock.text}</p>
-                      <small>{pretty(activeBlock.locator)}</small>
-                    </section>
-                    <section>
-                      <b>Rules using this passage</b>
-                      {sourceRules.length ? (
-                        sourceRules.map((rule) => (
-                          <details key={rule.rule_id}>
-                            <summary>{rule.rule_id}</summary>
-                            <pre>{pretty(rule)}</pre>
-                          </details>
-                        ))
-                      ) : (
-                        <p className="muted">
-                          Reference passage or unmapped clause.
-                        </p>
-                      )}
-                    </section>
-                  </div>
-                )}
-                <label>
-                  Review reason
-                  <input value={why} onChange={(e) => W(e.target.value)} />
-                </label>
-                <div className="actions">
-                  <button
-                    className="outline"
-                    onClick={() =>
-                      run(async () => {
-                        await json(
-                          root + "/models/" + mid + "/reviews",
-                          "POST",
-                          {
-                            revision: draft.rev,
-                            approve: false,
-                            reason: why,
-                          },
-                        );
-                        return "Revision rejected.";
-                      }, true)
-                    }
-                  >
-                    Reject
-                  </button>
-                  <button
-                    className="primary"
-                    onClick={() =>
-                      run(async () => {
-                        await json(
-                          root + "/models/" + mid + "/reviews",
-                          "POST",
-                          {
-                            revision: draft.rev,
-                            approve: true,
-                            reason: why,
-                          },
-                        );
-                        return "Revision approved. Next: build it in Model Builder → Build & test.";
-                      }, true)
-                    }
-                  >
-                    Approve revision
-                  </button>
-                  <button className="outline" onClick={() => toBuilder(4)}>
-                    Next: Build model
-                    <ArrowRight size={15} />
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
+        {page === "Rules & review" && mid && draft && (
+          <RulesReview {...{ mid, user, draft, busy, run, toBuilder }} />
         )}
 
         {/* EVALUATIONS */}
-        {page === "Evaluations" && mid && (
-          <>
-            <div className="panel pad">
-              <h2>
-                Case suite{" "}
-                <Tip text="Each case gives a goal, input facts and the expected output. The build qualifies when every case passes." />
-              </h2>
-              {buildSelect}
-              <label>
-                Expected outcomes
-                <textarea
-                  className="code tall"
-                  value={casejson}
-                  onChange={(e) => C(e.target.value)}
-                />
-              </label>
-              <div className="actions">
-                <button
-                  className="primary"
-                  disabled={
-                    busy || loadingDraft || !bid || casejson.trim() === "[]"
-                  }
-                  onClick={() =>
-                    run(async () => {
-                      const cs = await json(root + "/evaluation-sets", "POST", {
-                        model: mid,
-                        cases: JSON.parse(casejson),
-                      });
-                      const j = await json(root + "/evaluations", "POST", {
-                        build: bid,
-                        set: cs.id,
-                      });
-                      await waitJob(j.id);
-                      return (await json(root + "/evaluations/" + j.id)).result;
-                    })
-                  }
-                >
-                  <Play size={14} />
-                  Run evaluation
-                </button>
-                <button
-                  className="outline"
-                  disabled={!bid}
-                  title="Compare the current draft with the selected build"
-                  onClick={() =>
-                    run(() =>
-                      json(
-                        root + "/models/" + mid + "/compare?baseline=" + bid,
-                      ),
-                    )
-                  }
-                >
-                  Find changed cases
-                </button>
-              </div>
-            </div>
-            <div className="panel pad">
-              <h2>
-                Test a single case{" "}
-                <Tip text="Evaluate one goal with your own facts against a deployment. Inspect only reads; simulate and live may call connectors." />
-              </h2>
-              <div className="formgrid">
-                <label>
-                  Deployment
-                  <select value={envmodel} onChange={(e) => AM(e.target.value)}>
-                    {deploys.map((d) => (
-                      <option key={d.id}>{d.id}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Goal
-                  <select value={goal} onChange={(e) => G(e.target.value)}>
-                    {Object.keys(draft?.draft.goals || {}).map((g) => (
-                      <option key={g}>{g}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Execution mode
-                  <select value={mode} onChange={(e) => M(e.target.value)}>
-                    {["inspect", "simulate", "live"].map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <label>
-                Facts (JSON)
-                <textarea
-                  className="code"
-                  value={facts}
-                  onChange={(e) => FA(e.target.value)}
-                />
-              </label>
-              <button
-                className="primary"
-                disabled={busy || !envmodel || !goal}
-                onClick={() =>
-                  run(() =>
-                    evaluateModel({
-                      model: envmodel,
-                      goal,
-                      mode: mode as EvaluationInput["mode"],
-                      facts: JSON.parse(facts),
-                    }),
-                  )
-                }
-              >
-                <Play size={14} />
-                Evaluate
-              </button>
-            </div>
-          </>
+        {page === "Evaluations" && mid && draft && (
+          <Evaluations {...{ mid, space, user, draft, busy, run }} />
         )}
 
         {/* DEPLOYMENTS */}
@@ -1013,9 +699,13 @@ export default function Workbench({
             {tabs([
               "Health",
               "Access & keys",
+              "Projects & models",
               "Connectors",
               "Use outside LogicFoundry",
             ])}
+            {tab === "Projects & models" && (
+              <ManageProjects {...{ space, user, busy, run, onDeleted }} />
+            )}
             {tab === "Use outside LogicFoundry" && (
               <LibraryGuide space={space} mid={mid} />
             )}

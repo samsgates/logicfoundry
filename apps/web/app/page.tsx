@@ -308,6 +308,22 @@ export default function Home() {
     BS(step);
     go("Model Builder");
   }
+  async function onDeleted(kind: "model" | "project", id: string) {
+    const w = await refresh();
+    if (kind === "project" && id === project) {
+      const next = w.projects[0]?.id || "";
+      PR(next);
+      MI(w.models.find((m) => m.project === next)?.id || "");
+      A(w.deployments.find((d) => d.project === next)?.id || "");
+    } else if (kind === "model" && id === mid) {
+      MI(w.models.find((m) => m.project === project)?.id || "");
+    }
+    if (!w.deployments.some((d) => d.id === alias))
+      A(w.deployments.find((d) => d.project === project)?.id || "");
+    H((prev) =>
+      prev.filter((h) => w.deployments.some((d) => d.id === h.alias)),
+    );
+  }
   function changeProject(id: string) {
     PR(id);
     MI(space.models.find((m) => m.project === id)?.id || "");
@@ -955,8 +971,20 @@ export default function Home() {
           />
         ) : (
           <Workbench
-            key={page + mid + project + user.actor}
-            {...{ page, space, user, project, mid, refresh, go, toBuilder }}
+            key={
+              page + (page === "Operations" ? "" : mid + project) + user.actor
+            }
+            {...{
+              page,
+              space,
+              user,
+              project,
+              mid,
+              refresh,
+              go,
+              toBuilder,
+              onDeleted,
+            }}
           />
         )}
       </div>

@@ -606,6 +606,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/lkm/v1/models/{mid}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Model
+     * @description Delete a model with its sources, builds, deployments, evaluations and feedback.
+     */
+    delete: operations["delete_model_lkm_v1_models__mid__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/lkm/v1/models/{mid}/compare": {
     parameters: {
       query?: never;
@@ -637,6 +657,26 @@ export interface paths {
      * @description Step 3: Compile all ready OKF sources into draft + Knowledge Compiler + Teacher pass + report.
      */
     post: operations["compile_model_lkm_v1_models__mid__compile_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/models/{mid}/dependencies": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Model Dependencies
+     * @description What deleting this model would remove.
+     */
+    get: operations["model_dependencies_lkm_v1_models__mid__dependencies_get"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -874,6 +914,46 @@ export interface paths {
     put?: never;
     /** Project */
     post: operations["project_lkm_v1_projects_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/projects/{pid}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Project
+     * @description Delete every model in the project (with their dependencies), then the project.
+     */
+    delete: operations["delete_project_lkm_v1_projects__pid__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/lkm/v1/projects/{pid}/dependencies": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Project Dependencies
+     * @description What deleting this project would remove, model by model.
+     */
+    get: operations["project_dependencies_lkm_v1_projects__pid__dependencies_get"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2557,6 +2637,39 @@ export interface operations {
       };
     };
   };
+  delete_model_lkm_v1_models__mid__delete: {
+    parameters: {
+      query?: {
+        confirm?: string;
+      };
+      header?: never;
+      path: {
+        mid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   compare_lkm_v1_models__mid__compare_get: {
     parameters: {
       query: {
@@ -2606,6 +2719,37 @@ export interface operations {
         } | null;
       };
     };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  model_dependencies_lkm_v1_models__mid__dependencies_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
@@ -3174,6 +3318,70 @@ export interface operations {
     responses: {
       /** @description Successful Response */
       201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_project_lkm_v1_projects__pid__delete: {
+    parameters: {
+      query?: {
+        confirm?: string;
+      };
+      header?: never;
+      path: {
+        pid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  project_dependencies_lkm_v1_projects__pid__dependencies_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
         headers: {
           [name: string]: unknown;
         };
