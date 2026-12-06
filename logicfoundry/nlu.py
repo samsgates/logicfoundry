@@ -334,6 +334,7 @@ def _build_domain_vocab(model: dict[str, Any], compiled: dict[str, Any]) -> dict
     counts: Counter[str] = Counter()
     texts: list[str] = []
     for b in model.get("blocks") or []:
+        texts.append(str(b.get("text") or ""))
         texts.append(str(b.get("title") or ""))
         texts.append(str(b.get("summary") or ""))
         texts.append(" ".join(str(t) for t in (b.get("tags") or [])))
@@ -492,7 +493,7 @@ def train_nlu(model: dict[str, Any], compiled: dict[str, Any] | None = None) -> 
     slot_synonyms = comp.get("slot_synonyms") or {"fields": {}, "enums": {}}
 
     return {
-        "version": "nlu-v1.0",
+        "version": "nlu-v1.1",
         "primary_goals": primary_goals,
         "act_classifier": act_clf.to_dict(),
         "intent_classifier": intent_clf.to_dict(),
@@ -826,6 +827,18 @@ def understand(
             ):
                 case_matches.add(c["id"])
     ambiguous_cases = sorted(case_matches) if len(case_matches) > 1 else []
+    if (
+        case_matches
+        and state
+        and str(state.get("case_id") or "").upper()
+        not in {v.upper() for v in case_matches}
+    ):
+        # A new case starts with a clean fact set, including pending clarifications.
+        state = None
+        state_facts = {}
+        pending = []
+        cid = None
+
     if len(case_matches) == 1:
         cid = next(iter(case_matches)).upper()
 
@@ -866,6 +879,39 @@ def understand(
     primary_goals = [
         gid for gid, g in (model.get("goals") or {}).items() if not g.get("auto_okf")
     ]
+    # General policy questions can share almost all their words with a case decision.
+    # Use the original wording: spelling correction can change structural cues.
+    policy_lookup = bool(
+        not case_matches
+        and not has_kv
+        and not new_slots
+        and not re.search(
+            r"\b(?:my|this|our|that) (?:case|notice|request|application|claim)\b",
+            raw_q,
+            re.I,
+        )
+        and re.search(
+            r"^(?:what (?:usually |normally )?happens (?:when|if|during)|"
+            r"what (?:is|are) the (?:policy|rules?|exceptions?|procedure)|"
+            r"(?:explain|describe|show me) the (?:policy|rules?|exceptions?|procedure)|"
+            r"(?:policy|rules?|procedure) (?:on|for|about))\b",
+            raw_q,
+            re.I,
+        )
+    )
+    if policy_lookup:
+        primary_goals = [
+            gid
+            for gid in primary_goals
+            if model["goals"][gid].get("kind") == "reference"
+            and any(
+                clean_text(raw_q) == clean_text(phrase)
+                for phrase in model["goals"][gid].get("utterances", [])
+            )
+        ]
+        dialogue_act = "lookup"
+        facts = {}
+        cid = None
     lex_scores = _lexical_goal_scores(model, q_alias, primary_only=True)
     intent_clf = LinearTextClassifier.from_dict(nlu.get("intent_classifier"))
     clf_probs = dict(intent_clf.predict(q_alias or corrected_no_kv)) if len(intent_clf.labels) >= 2 else {}
@@ -922,7 +968,7 @@ def understand(
 
     # 7. Multi-turn context inheritance
     context_used = False
-    if not chosen_goal and state:
+    if not chosen_goal and state and not policy_lookup:
         if (
             requested_mode == "simulate"
             or is_correction
@@ -936,7 +982,14 @@ def understand(
                 intent_conf = max(intent_conf, 0.75)
 
     # Stateless SDK replay fallback (if no server-side conversation header was sent)
-    if not chosen_goal and not state and messages and len(messages) > 1:
+    if (
+        not chosen_goal
+        and not state
+        and messages
+        and len(messages) > 1
+        and not policy_lookup
+        and not case_matches
+    ):
         if new_slots or is_correction or requested_mode == "simulate":
             for old in reversed(messages[:-1]):
                 if old.get("role") == "user" and isinstance(old.get("content"), str):
@@ -952,8 +1005,8 @@ def understand(
                         break
 
     # Resolve follow-up pronouns / elliptic queries for knowledge retrieval
-    effective_query = corrected_q
-    if not chosen_goal and state and state.get("last_topic"):
+    effective_query = raw_q if policy_lookup else corrected_q
+    if not chosen_goal and state and state.get("last_topic") and not policy_lookup:
         if (
             is_followup
             or re.search(r"\b(?:it|that|this|them|those)\b", low)
@@ -984,6 +1037,7 @@ def understand(
 
     return {
         "route": route,
+        "policy_lookup": policy_lookup,
         "goal": chosen_goal,
         "alternatives": alternatives,
         "dialogue_act": dialogue_act,

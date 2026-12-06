@@ -657,7 +657,7 @@ export default function Builder({
                           : warns > 0
                             ? `${warns} warning(s)`
                             : s.status === "ready"
-                              ? "Verified ✓"
+                              ? "Passed evidence checks"
                               : s.status}
                       </i>
                     </button>
@@ -1149,7 +1149,7 @@ export default function Builder({
                                     <small>
                                       Fidelity:{" "}
                                       {pipe.thinking.fidelity_verified
-                                        ? "Verified ✓"
+                                        ? "Passed evidence checks"
                                         : "Fallback to LKM"}
                                     </small>
                                   )}

@@ -289,13 +289,66 @@ def result(status, goal, **data):
     }
 
 
+def derive_case_facts(model, facts, limit=2000):
+    """Expand relations and derived fields for rule execution and explanations."""
+    fields = model["fields"]
+    facts = dict(facts)
+    if model.get("relations"):
+        facts["__relations__"] = close(model["relations"], limit)
+    for k in ordered_derived(model):
+        if k in facts:
+            continue
+        try:
+            v = expression(fields[k]["derive"], facts, fields)
+            facts[k] = (
+                v.isoformat()
+                if isinstance(v, date)
+                else str(v)
+                if isinstance(v, Decimal)
+                else v
+            )
+        except Missing:
+            pass
+    return facts
+
+
+def active_evidence(blocks, as_of=None):
+    day = (as_of or date.today().isoformat())[:10]
+    date.fromisoformat(day)
+    return {
+        block["id"]
+        for block in blocks
+        if (not block.get("valid_from") or block["valid_from"] <= day)
+        and (not block.get("valid_to") or day < block["valid_to"])
+    }
+
+
 def evaluate(m, goal, facts, limit=2000, deadline_ms=250, as_of=None):
     if goal not in m["goals"]:
         return result("unsupported", goal)
     spec = m["goals"][goal]
     fields = m["fields"]
     facts = dict(facts)
+    policy_date = as_of or facts.get(spec.get("effective_date_field", ""))
+    if isinstance(policy_date, dict) and "conflicting" in policy_date:
+        return result(
+            "conflict",
+            goal,
+            missing=[spec["effective_date_field"]]
+            if spec.get("effective_date_field")
+            else [],
+        )
+    try:
+        available = active_evidence(m["blocks"], policy_date)
+    except (ValueError, TypeError):
+        return result("invalid_facts", goal, detail="Invalid policy date")
     if spec.get("kind") == "reference":
+        if not set(spec["evidence"]) <= available:
+            return result(
+                "needs_evidence",
+                goal,
+                question="The cited policy is unavailable for this date.",
+            )
         return result(
             "answered", goal, output=spec["answer"], citations=spec["evidence"]
         )
@@ -313,34 +366,26 @@ def evaluate(m, goal, facts, limit=2000, deadline_ms=250, as_of=None):
                     normalize(v, fields[k])
             else:
                 normalize(val, fields[k])
-        if m.get("relations"):
-            facts["__relations__"] = close(m["relations"], limit)
-        for k in ordered_derived(m):
-            if k in facts:
-                continue
-            try:
-                v = expression(fields[k]["derive"], facts, fields)
-                facts[k] = (
-                    v.isoformat()
-                    if isinstance(v, date)
-                    else str(v)
-                    if isinstance(v, Decimal)
-                    else v
-                )
-            except Missing:
-                pass
+        facts = derive_case_facts(m, facts, limit)
         for k, s in fields.items():
             complete = s.get("complete_if")
             if complete and facts.get(complete) is not True:
                 facts.pop(k, None)
-            if (
-                k in facts
-                and s.get("min") is not None
-                and normalize(facts[k], s) < s["min"]
-            ):
-                raise Invalid("Below minimum: " + k)
-        day = (as_of or "")[:10]
+            if k in facts and s.get("min") is not None:
+                value = facts[k]
+                values = (
+                    value["conflicting"]
+                    if isinstance(value, dict) and "conflicting" in value
+                    else [value]
+                )
+                if any(normalize(item, s) < s["min"] for item in values):
+                    raise Invalid("Below minimum: " + k)
+        day = (policy_date or "")[:10]
         all_rules = [r for r in m["rules"] if r["goal"] == goal]
+        if not day and any(r.get("valid_from") or r.get("valid_to") for r in all_rules):
+            return result(
+                "clarify", goal, question="Which effective date should I use?"
+            )
         rs = [
             r
             for r in all_rules
@@ -349,6 +394,17 @@ def evaluate(m, goal, facts, limit=2000, deadline_ms=250, as_of=None):
         ]
         rs.sort(key=lambda r: (r.get("priority", 100), r["rule_id"]))
         cite = list(dict.fromkeys(e for r in rs for e in r["evidence_ids"]))
+        dependencies = set(spec.get("evidence", [])) | set(cite)
+        for atom in m.get("relations", {}).get("facts", []) + m.get(
+            "relations", {}
+        ).get("rules", []):
+            dependencies.update(atom["evidence_ids"])
+        if not dependencies <= available:
+            return result(
+                "needs_evidence",
+                goal,
+                question="The cited policy is unavailable for this date.",
+            )
         if not rs:
             return result("needs_evidence", goal)
         used = set(k for r in rs for k in refs(r["when"]))
@@ -428,8 +484,39 @@ def evaluate(m, goal, facts, limit=2000, deadline_ms=250, as_of=None):
             return result("needs_evidence", goal, citations=cite)
         k = sorted(decisive, key=priority)[0]
         f = fields[k]
+        # Only publish a conditional outcome when every admissible completion
+        # of the other missing fields agrees and a rule actually matched.
+        options = []
+        if k in finite and len(finite[k]) <= 16:
+            for value in finite[k]:
+                worlds = [branch for branch in branches if branch[0][k] == value]
+                if any(
+                    unknowns or len(matches) != 1 for _, matches, unknowns in worlds
+                ):
+                    continue
+                if len({signature(world) for world in worlds}) != 1:
+                    continue
+                supporting = {
+                    matches[0]["rule_id"]: matches[0] for _, matches, _ in worlds
+                }
+                options.append(
+                    {
+                        "field": k,
+                        "value": value,
+                        "output": worlds[0][1][0]["then"],
+                        "rules": list(supporting),
+                        "citations": list(
+                            dict.fromkeys(
+                                eid
+                                for rule in supporting.values()
+                                for eid in rule["evidence_ids"]
+                            )
+                        ),
+                    }
+                )
+        conditional = {"conditional_outcomes": options} if options else {}
         if k in facts and isinstance(facts[k], dict):
-            return result("conflict", goal, citations=cite, missing=[k])
+            return result("conflict", goal, citations=cite, missing=[k], **conditional)
         return result(
             "needs_evidence" if f.get("tool") else "clarify",
             goal,
@@ -437,6 +524,7 @@ def evaluate(m, goal, facts, limit=2000, deadline_ms=250, as_of=None):
             citations=cite,
             question=f.get("question", "Please provide " + k.replace("_", " ") + "."),
             next_tool=f.get("tool"),
+            **conditional,
         )
     except RelationLimit:
         return result("limit_reached", goal)

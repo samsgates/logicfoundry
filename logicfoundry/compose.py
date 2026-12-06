@@ -10,6 +10,11 @@ import json
 import re
 from typing import Any
 
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError, ValidationError
+from referencing import Registry
+from referencing.exceptions import Unresolvable
+
 from .rank import content_tokens
 
 
@@ -163,7 +168,7 @@ def compose_decision(
                 alt_lines.append(
                     f"Rule `{alt['rule']}` could not be confirmed because `{alt['missing'].replace('_', ' ')}` is missing."
                 )
-            elif not alt.get("condition_satisfied"):
+            elif alt.get("condition_satisfied") is False:
                 alt_lines.append(
                     f"Rule `{alt['rule']}` did not apply because its condition was not met."
                 )
@@ -195,6 +200,12 @@ def compose_decision(
     text = ans.get("question") or fallback_msgs.get(
         status, "Additional evidence is required."
     )
+    if style != "concise":
+        for option in ans.get("conditional_outcomes", []):
+            field = option["field"].replace("_", " ")
+            output = ", ".join(f"{k} = {v}" for k, v in option["output"].items())
+            text += f"\nIf {field} = {json.dumps(option['value'])}, {output}."
+            text += _format_citations(option["citations"])
     return {"text": text, "frame": status, "reasons": [], "citations": cites}
 
 
@@ -205,6 +216,7 @@ def compose_retrieval(
     dialogue_act: str = "lookup",
     answer_bank: dict[str, dict[str, Any]] | None = None,
     style: str = "normal",
+    policy_lookup: bool = False,
 ) -> dict[str, Any]:
     """Compose a natural, LLM-like grounded response from reranked OKF passages."""
     if not passages:
@@ -214,6 +226,19 @@ def compose_retrieval(
             "reasons": [],
             "citations": [],
             "answer_parts": [],
+        }
+
+    if policy_lookup:
+        # Keep the wording and conditions together. A change from "up to" to
+        # "at least" changes a policy even when all the numbers are correct.
+        cited = passages[:1] if style == "concise" else passages[:2]
+        return {
+            "text": "\n\n".join(
+                str(p["text"]).strip() + _format_citations([p["id"]]) for p in cited
+            ),
+            "frame": "policy_evidence",
+            "citations": [p["id"] for p in cited],
+            "reasons": [],
         }
 
     bank = answer_bank or {}
@@ -486,43 +511,18 @@ def compose_unsupported(
     return {"text": base, "frame": "unsupported", "reasons": [], "citations": []}
 
 
-def _coerce_for_schema(value: Any, prop_schema: dict[str, Any]) -> Any:
-    typ = prop_schema.get("type")
-    if isinstance(typ, list):
-        typ = next((t for t in typ if t != "null"), typ[0])
-    if value is None:
-        if typ == "string":
-            return ""
-        if typ == "array":
-            return []
-        if typ == "object":
-            return {}
-        if typ == "boolean":
-            return False
-        if typ in ("integer", "number"):
-            return 0
-        return None
-    if typ == "string":
-        return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-    if typ == "integer":
-        try:
-            return int(float(value))
-        except Exception:
-            return 0
-    if typ == "number":
-        try:
-            return float(value)
-        except Exception:
-            return 0.0
-    if typ == "boolean":
-        if isinstance(value, bool):
-            return value
-        return str(value).lower() in ("true", "yes", "1", "answered")
-    if typ == "array":
-        return value if isinstance(value, list) else [value]
-    if typ == "object":
-        return value if isinstance(value, dict) else {"value": value}
-    return value
+def validate_response_schema(value: Any, response_format: dict[str, Any]) -> None:
+    wrapper = response_format.get("json_schema")
+    schema = wrapper.get("schema") if isinstance(wrapper, dict) else None
+    if not isinstance(schema, dict):
+        raise ValueError("Provide an object schema in json_schema.schema")
+    try:
+        Draft202012Validator.check_schema(schema)
+        Draft202012Validator(schema, registry=Registry()).validate(value)
+    except (SchemaError, ValidationError, Unresolvable) as exc:
+        raise ValueError(
+            "The requested schema cannot represent this grounded result"
+        ) from exc
 
 
 def realize_json_output(
@@ -542,10 +542,10 @@ def realize_json_output(
         "answer": frame.get("text", ""),
         "output": ans.get("output"),
         "reasons": frame.get("reasons", []),
+        "missing": ans.get("missing", []),
+        "conditional_outcomes": ans.get("conditional_outcomes", []),
         "facts": {
-            k: v
-            for k, v in (facts or {}).items()
-            if not str(k).startswith("__")
+            k: v for k, v in (facts or {}).items() if not str(k).startswith("__")
         },
         "citations": frame.get("citations", ans.get("citations", [])),
         "confidence": round(
@@ -602,12 +602,15 @@ def realize_json_output(
                 elif prop_name.lower() in aliases:
                     raw_val = aliases[prop_name.lower()]
                 else:
+                    if prop_name not in schema.get("required", []):
+                        continue
                     raw_val = None
-                mapped[prop_name] = _coerce_for_schema(
-                    raw_val, prop_schema if isinstance(prop_schema, dict) else {}
-                )
+                mapped[prop_name] = raw_val
+            validate_response_schema(mapped, rf)
             return json.dumps(mapped, ensure_ascii=False, sort_keys=True)
 
+    if rf.get("type") == "json_schema":
+        validate_response_schema(canonical_payload, rf)
     return json.dumps(canonical_payload, ensure_ascii=False, sort_keys=True)
 
 

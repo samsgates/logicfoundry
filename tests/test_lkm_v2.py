@@ -246,8 +246,18 @@ class OkfV2Tests(unittest.TestCase):
             self.assertEqual(m_t.call_args.kwargs["json"]["model"], "deepseek-custom-v2")
 
         # When DEEPSEEK_MODEL is absent from os.environ, reads DEEPSEEK_MODEL from repo .env
-        env_without = {k: v for k, v in os.environ.items() if k != "DEEPSEEK_MODEL"}
-        with patch.dict(os.environ, env_without, clear=True):
+        env_without = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("DEEPSEEK_MODEL", "LF_NO_DOTENV")
+        }
+        with (
+            patch.dict(os.environ, env_without, clear=True),
+            patch(
+                "logicfoundry.okf._read_dotenv",
+                return_value={"DEEPSEEK_MODEL": "deepseek-flash"},
+            ),
+        ):
             self.assertEqual(deepseek_model(), "deepseek-flash")
 
 
