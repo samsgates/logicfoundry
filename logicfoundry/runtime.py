@@ -36,13 +36,14 @@ from .compose import (
     realize_json_output,
     stream_chunks,
 )
-from .nlu import _build_domain_vocab, train_nlu, understand
-from .rank import (
-    DEFAULT_ANSWERABILITY_THRESHOLD,
-    build_tfidf_index,
-    train_reranker,
+from .nlu import understand
+from .rank import DEFAULT_ANSWERABILITY_THRESHOLD
+from .serving import (
+    ALLOWED_SYSTEM_HINTS,  # noqa: F401  (re-exported for existing importers)
+    PresentationError,
+    ensure_v2_extras,
+    extract_presentation,
 )
-from .teacher import compile_knowledge
 from .thinking import (
     ENGINE as THINKING_ENGINE,
     hybrid_nlu_assist,
@@ -54,14 +55,12 @@ from .thinking import (
 
 r = APIRouter()
 
-ALLOWED_SYSTEM_HINTS = {
-    "be concise",
-    "answer in english",
-    "use citations",
-    "be detailed",
-    "use bullet points",
-    "respond in json",
-}
+
+def _extract_presentation(messages):
+    try:
+        return extract_presentation(messages, strict=True)
+    except PresentationError as exc:
+        fail(400, str(exc))
 
 
 def principal(req):
@@ -72,29 +71,7 @@ def principal(req):
     return p
 
 
-def _ensure_v2_extras(model, extras):
-    """Ensure every loaded model (v1.0 or v2.0) has compiled NLU, TF-IDF, reranker, graph & templates cached in memory."""
-    out = dict(extras or {})
-    if not out.get("nlu") or not out.get("tfidf") or not out.get("reranker"):
-        compiled = compile_knowledge(model, use_deepseek=False)
-        out.setdefault("graph", compiled["graph"])
-        out.setdefault("questions_by_block", compiled["questions_by_block"])
-        out.setdefault("answers", compiled["answers"])
-        out.setdefault("templates", compiled["rule_templates"])
-        out.setdefault("nlu", train_nlu(model, compiled))
-        tfidf = out.get("tfidf") or build_tfidf_index(
-            model.get("blocks", []), out["questions_by_block"]
-        )
-        out["tfidf"] = tfidf
-        out.setdefault(
-            "reranker",
-            train_reranker(model.get("blocks", []), out["questions_by_block"], tfidf),
-        )
-    if out["nlu"].get("version") == "nlu-v1.0":
-        vocab = dict(out["nlu"].get("vocab", {}))
-        vocab.update(_build_domain_vocab(model, {"graph": out.get("graph")}))
-        out["nlu"] = {**out["nlu"], "version": "nlu-v1.1", "vocab": vocab}
-    return out
+_ensure_v2_extras = ensure_v2_extras
 
 
 @lru_cache(maxsize=12)
@@ -470,25 +447,6 @@ def render(ans, *, facts=None, templates=None, dialogue_act="decision", style="n
         dialogue_act=dialogue_act,
         style=style,
     )["text"]
-
-
-def _extract_presentation(messages):
-    style = "normal"
-    want_json = False
-    for x in messages:
-        if x.get("role") == "system":
-            hint = str(x.get("content", "")).lower().strip(". ")
-            if hint not in ALLOWED_SYSTEM_HINTS:
-                fail(400, "Unsupported presentation instruction")
-            if hint == "be concise":
-                style = "concise"
-            elif hint == "be detailed":
-                style = "detailed"
-            elif hint == "use bullet points":
-                style = "bullets"
-            elif hint == "respond in json":
-                want_json = True
-    return style, want_json
 
 
 def _match_why_not(model, goal, target_phrase):

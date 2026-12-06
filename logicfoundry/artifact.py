@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.serialization import (
     NoEncryption,
     PublicFormat,
 )
-from .storage import BASE, canonical, sha
+from .common import BASE, canonical, sha
 from .engine import validate, Invalid
 
 ALLOWED_V1_MEMBERS = {
@@ -101,6 +101,7 @@ def private():
         raise Invalid("Signing key required")
     p = BASE / "development-signing-key"
     if not p.exists():
+        BASE.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=BASE, delete=False) as f:
             f.write(
                 Ed25519PrivateKey.generate().private_bytes(
@@ -124,6 +125,36 @@ def public():
     if os.getenv("LF_ENV") == "production":
         raise Invalid("Trusted public key required")
     return private().public_key()
+
+
+def public_key_b64(key=None):
+    """Raw Ed25519 public key as base64: the value ``LF_PUBLIC_KEY`` and ``lkm`` accept."""
+    return base64.b64encode(
+        (key or public()).public_bytes(Encoding.Raw, PublicFormat.Raw)
+    ).decode()
+
+
+def parse_public_key(value):
+    """Accept an Ed25519 public key object, raw base64, PEM text or a path to either."""
+    if isinstance(value, Ed25519PublicKey):
+        return value
+    if isinstance(value, Path) or (
+        isinstance(value, str) and "\n" not in value and len(value) < 4096 and Path(value).is_file()
+    ):
+        value = Path(value).read_text(encoding="utf-8")
+    text = value.decode() if isinstance(value, bytes) else str(value)
+    text = text.strip()
+    if "BEGIN PUBLIC KEY" in text:
+        from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+        key = load_pem_public_key(text.encode())
+        if not isinstance(key, Ed25519PublicKey):
+            raise Invalid("Public key is not Ed25519")
+        return key
+    try:
+        return Ed25519PublicKey.from_public_bytes(base64.b64decode(text, validate=True))
+    except Exception as exc:
+        raise Invalid("Public key must be raw Ed25519 base64 or PEM") from exc
 
 
 STOPWORDS = frozenset(
@@ -273,8 +304,12 @@ def pack(model, extras=None):
     return dest.getvalue()
 
 
-def unpack_bundle(raw, *, verify_signature=True):
-    """Unpack and verify a .lkm v1.0 or v2.0 archive, returning (model, index_db, extras)."""
+def unpack_bundle(raw, *, verify_signature=True, public_key=None):
+    """Unpack and verify a .lkm v1.0 or v2.0 archive, returning (model, index_db, extras).
+
+    ``public_key`` overrides the platform trust root (``LF_PUBLIC_KEY`` or the
+    development key) so the file can be verified on any host.
+    """
     allowed_members = ALLOWED_V1_MEMBERS | ALLOWED_V2_EXTRAS
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         names = z.namelist()
@@ -288,7 +323,8 @@ def unpack_bundle(raw, *, verify_signature=True):
             raise Invalid("Invalid bundle members or size")
         manifest = z.read("manifest.json")
         if verify_signature:
-            public().verify(z.read("signature.ed25519"), manifest)
+            trusted = parse_public_key(public_key) if public_key is not None else public()
+            trusted.verify(z.read("signature.ed25519"), manifest)
         m = json.loads(manifest)
         if m["format"] not in ("lkm/1.0", "lkm/2.0") or set(m["members"]) != set(
             names

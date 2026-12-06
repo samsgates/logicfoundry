@@ -39,9 +39,9 @@ from typing import Any, Iterator
 
 import httpx
 
-from .okf import _env_or_dotenv, _normalize_number_text
+from .common import BASE, env_or_dotenv as _env_or_dotenv
+from .common import normalize_number_text as _normalize_number_text
 from .compose import validate_response_schema
-from .storage import BASE
 
 DEFAULT_THINKING_MODEL = "Qwen3.5-0.8B"
 DEFAULT_THINKING_QUANT = "Q4_K_M"
@@ -74,6 +74,11 @@ KNOWN_THINKING_MODELS: dict[str, dict[str, str]] = {
     "qwen3-1.7b": {
         "repo": "unsloth/Qwen3-1.7B-GGUF",
         "prefix": "Qwen3-1.7B",
+        "default_quant": "Q4_K_M",
+    },
+    "qwen3-4b": {
+        "repo": "unsloth/Qwen3-4B-GGUF",
+        "prefix": "Qwen3-4B",
         "default_quant": "Q4_K_M",
     },
 }
@@ -215,15 +220,15 @@ def resolve_thinking_model(
     }
 
 
-def find_llama_server() -> Path | None:
-    """Locate llama-server binary in PATH, LF_LLAMA_SERVER, or .logicfoundry/bin/."""
+def find_llama_server(home: Path | None = None) -> Path | None:
+    """Locate llama-server binary in PATH, LF_LLAMA_SERVER, or <home>/bin/ (default .logicfoundry)."""
     explicit = _env_or_dotenv("LF_LLAMA_SERVER")
     if explicit and Path(explicit).is_file():
         return Path(explicit)
     on_path = shutil.which("llama-server")
     if on_path:
         return Path(on_path)
-    bin_root = BASE / "bin" / "llama.cpp"
+    bin_root = (home or BASE) / "bin" / "llama.cpp"
     if bin_root.exists():
         for cand in [
             bin_root / "llama-server",
@@ -247,17 +252,17 @@ def _llama_release_asset_name(tag: str) -> str:
 
 
 def ensure_llama_server_binary(
-    *, tag: str | None = None, progress_cb=None
+    *, tag: str | None = None, progress_cb=None, home: Path | None = None
 ) -> Path:
     """Ensure llama-server binary is available, downloading official prebuilt release if missing."""
-    existing = find_llama_server()
+    existing = find_llama_server(home)
     if existing:
         return existing
 
     release_tag = tag or _env_or_dotenv("LF_LLAMA_CPP_TAG") or DEFAULT_LLAMA_RELEASE
     asset = _llama_release_asset_name(release_tag)
     url = f"https://github.com/ggml-org/llama.cpp/releases/download/{release_tag}/{asset}"
-    dest_dir = BASE / "bin" / "llama.cpp"
+    dest_dir = (home or BASE) / "bin" / "llama.cpp"
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     if progress_cb:
@@ -280,7 +285,7 @@ def ensure_llama_server_binary(
     finally:
         tmp_path.unlink(missing_ok=True)
 
-    binary = find_llama_server()
+    binary = find_llama_server(home)
     if not binary:
         raise RuntimeError(f"Downloaded {asset} but could not find llama-server executable")
     binary.chmod(binary.stat().st_mode | 0o111)
@@ -292,9 +297,10 @@ def ensure_gguf_model(
     quant: str | None = None,
     *,
     progress_cb=None,
+    models_dir: Path | None = None,
 ) -> Path:
     """Ensure the GGUF file for THINKING_MODEL exists locally, downloading with resume support."""
-    info = resolve_thinking_model(spec, quant)
+    info = resolve_thinking_model(spec, quant, models_dir)
     local_path: Path = info["local_path"]
     if local_path.exists() and local_path.stat().st_size > 10_000_000:
         return local_path
@@ -354,10 +360,12 @@ def build_server_command(
     host: str = "127.0.0.1",
     port: int = 8092,
     alias: str | None = None,
+    ctx_size: int | None = None,
+    threads: int | None = None,
 ) -> list[str]:
     """Build CPU-tuned llama-server command line for minimal latency & zero barrier stalls."""
-    threads = str(thinking_threads())
-    ctx = _env_or_dotenv("THINKING_CTX") or "2048"
+    threads = str(threads or thinking_threads())
+    ctx = str(ctx_size or "") or _env_or_dotenv("THINKING_CTX") or "2048"
     parallel = _env_or_dotenv("THINKING_PARALLEL") or "1"
     model_alias = alias or thinking_model_name()
     return [
@@ -500,10 +508,41 @@ def verify_slm_output(
 
 
 class ThinkingEngine:
-    """Thread-safe persistent HTTP client for local llama.cpp server with health caching & LRU cache."""
+    """Thread-safe persistent HTTP client for an SLM server with health caching & LRU cache.
 
-    def __init__(self, url: str | None = None) -> None:
+    With no arguments it follows the platform settings (THINKING_URL, THINKING_MODEL,
+    THINKING_MODE) and speaks to a local llama.cpp ``llama-server``. The standalone
+    ``lkm`` library passes explicit settings instead, so one process can pair an LKM
+    with any OpenAI-compatible server (llama.cpp, Ollama, vLLM, LM Studio, a hosted
+    API) without touching environment variables.
+
+    ``flavor`` is ``"llamacpp"`` (sends llama.cpp tuning fields such as
+    ``cache_prompt`` and checks ``/health``) or ``"openai"`` (sends only standard
+    Chat Completions fields and checks ``/v1/models``).
+    """
+
+    def __init__(
+        self,
+        url: str | None = None,
+        *,
+        model: str | None = None,
+        api_key: str | None = None,
+        mode: str | None = None,
+        flavor: str = "llamacpp",
+        timeout_scale: float = 1.0,
+        headers: dict[str, str] | None = None,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        if flavor not in ("llamacpp", "openai"):
+            raise ValueError("flavor must be 'llamacpp' or 'openai'")
         self._explicit_url = url
+        self._explicit_model = (model or "").strip() or None
+        self._api_key = api_key or None
+        self._explicit_mode = mode
+        self.flavor = flavor
+        self._timeout_scale = max(0.1, float(timeout_scale or 1.0))
+        self._headers = dict(headers or {})
+        self._transport = transport
         self._lock = threading.Lock()
         self._client: httpx.Client | None = None
         self._client_url: str = ""
@@ -523,7 +562,17 @@ class ThinkingEngine:
 
     @property
     def url(self) -> str:
-        return thinking_url(self._explicit_url)
+        u = thinking_url(self._explicit_url)
+        # Accept both "http://host:8080" and OpenAI-style "http://host:8080/v1".
+        return u[:-3] if u.endswith("/v1") else u
+
+    @property
+    def mode(self) -> str:
+        return thinking_mode(self._explicit_mode)
+
+    @property
+    def model_name(self) -> str:
+        return self._explicit_model or self._server_model or thinking_model_name()
 
     def _get_client(self) -> httpx.Client:
         u = self.url
@@ -534,9 +583,16 @@ class ThinkingEngine:
                         self._client.close()
                     except Exception:
                         pass
+                headers = dict(self._headers)
+                if self._api_key:
+                    headers["Authorization"] = f"Bearer {self._api_key}"
                 self._client = httpx.Client(
                     base_url=u,
-                    trust_env=False,
+                    # Local llama-server must bypass proxies; remote OpenAI-compatible
+                    # hosts follow the usual HTTPS_PROXY / CA settings.
+                    trust_env=self.flavor == "openai",
+                    headers=headers,
+                    transport=self._transport,
                     limits=httpx.Limits(max_connections=8, max_keepalive_connections=4),
                 )
                 self._client_url = u
@@ -548,7 +604,7 @@ class ThinkingEngine:
 
     def is_available(self, *, force: bool = False) -> bool:
         """Fast cached health check (<=250ms on miss, <0.01ms on cached hit)."""
-        if thinking_mode() == "off":
+        if self.mode == "off":
             return False
         now = time.monotonic()
         with self._lock:
@@ -559,12 +615,17 @@ class ThinkingEngine:
         srv_model = ""
         try:
             c = self._get_client()
-            r = c.get("/health", timeout=0.35)
-            if r.status_code == 200:
-                body = r.json() if r.content else {}
-                ok = body.get("status", "ok") == "ok"
+            if self.flavor == "llamacpp":
+                r = c.get("/health", timeout=0.35)
+                if r.status_code == 200:
+                    body = r.json() if r.content else {}
+                    ok = body.get("status", "ok") == "ok"
+            else:
+                ok = True
             if ok:
-                mr = c.get("/v1/models", timeout=0.5)
+                mr = c.get("/v1/models", timeout=0.5 if self.flavor == "llamacpp" else 3.0)
+                if self.flavor == "openai":
+                    ok = mr.status_code == 200
                 if mr.status_code == 200:
                     data = (mr.json() or {}).get("data") or []
                     if data:
@@ -579,13 +640,14 @@ class ThinkingEngine:
         return ok
 
     def status(self) -> dict[str, Any]:
-        info = resolve_thinking_model()
+        info = resolve_thinking_model(self._explicit_model)
         binary = find_llama_server()
         gguf: Path = info["local_path"]
         live = self.is_available(force=True)
         return {
-            "configured_model": thinking_model_name(),
-            "mode": thinking_mode(),
+            "configured_model": self._explicit_model or thinking_model_name(),
+            "flavor": self.flavor,
+            "mode": self.mode,
             "url": self.url,
             "quant": info["quant"],
             "threads": thinking_threads(),
@@ -610,20 +672,36 @@ class ThinkingEngine:
         timeout: float = 12.0,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
-            "model": self._server_model or thinking_model_name(),
+            "model": self.model_name,
             "messages": messages,
             "max_tokens": max_tokens,
             "temperature": temperature,
             "top_p": 0.9,
-            "repeat_penalty": 1.08,
-            "cache_prompt": True,
-            "chat_template_kwargs": {"enable_thinking": bool(enable_thinking)},
         }
+        if self.flavor == "llamacpp":
+            payload.update(
+                {
+                    "repeat_penalty": 1.08,
+                    "cache_prompt": True,
+                    "chat_template_kwargs": {"enable_thinking": bool(enable_thinking)},
+                }
+            )
+        else:
+            if enable_thinking:
+                # Reasoning traces need room before the final answer.
+                payload["max_tokens"] = max_tokens + 384
+            elif re.search(r"qwen3(?![.\d])", self.model_name.lower()) and messages:
+                # Qwen3 soft switch: works on any server, unlike chat_template_kwargs.
+                last = dict(messages[-1])
+                last["content"] = str(last.get("content", "")) + " /no_think"
+                payload["messages"] = [*messages[:-1], last]
         if response_format is not None:
             payload["response_format"] = response_format
 
         t0 = time.monotonic()
-        r = self._get_client().post("/v1/chat/completions", json=payload, timeout=timeout)
+        r = self._get_client().post(
+            "/v1/chat/completions", json=payload, timeout=timeout * self._timeout_scale
+        )
         r.raise_for_status()
         elapsed_ms = round((time.monotonic() - t0) * 1000.0, 1)
         data = r.json()
@@ -981,7 +1059,7 @@ class ThinkingEngine:
         )
         return {
             "ok": True,
-            "model": self._server_model or thinking_model_name(),
+            "model": self.model_name,
             "url": self.url,
             "reply": res["text"],
             "elapsed_ms": res["elapsed_ms"],
@@ -1202,7 +1280,7 @@ def hybrid_synthesize(
     """Stage 3: Grounded Qwen3.5-0.8B synthesis guarded by deterministic Fidelity Gate."""
     meta: dict[str, Any] = {
         "used": False,
-        "model": engine._server_model or thinking_model_name(),
+        "model": engine.model_name,
         "effort": effort,
         "live": engine.is_available() if effort != "off" else False,
     }

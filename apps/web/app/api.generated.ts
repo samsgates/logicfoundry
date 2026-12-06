@@ -968,6 +968,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/lkm/v1/signing-key": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Signing Key Endpoint
+     * @description Public half of the key that signs exported .lkm files.
+     *
+     *     Give it to the `lkm` library (LKM_PUBLIC_KEY / --public-key) so a host
+     *     outside the platform can verify that a .lkm file came from this workspace.
+     */
+    get: operations["signing_key_endpoint_lkm_v1_signing_key_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/lkm/v1/sources/{sid}": {
     parameters: {
       query?: never;
@@ -3326,6 +3349,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  signing_key_endpoint_lkm_v1_signing_key_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
         };
       };
     };

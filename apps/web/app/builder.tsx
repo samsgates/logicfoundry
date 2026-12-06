@@ -276,7 +276,7 @@ export default function Builder({
   const snippets = {
     python: `from openai import OpenAI\n\nclient = OpenAI(base_url="${origin}/v1", api_key="<YOUR_LF_API_KEY>")\n\n# Natural text answer (grounded + cited)\nreply = client.chat.completions.create(\n    model="${activeAlias}",\n    messages=[{"role": "user", "content": "${ask}"}],\n)\nprint(reply.choices[0].message.content)\n\n# Structured JSON output (like LLM response_format)\njson_reply = client.chat.completions.create(\n    model="${activeAlias}",\n    messages=[{"role": "user", "content": "${ask}"}],\n    response_format={"type": "json_object"},\n)\nprint(json_reply.choices[0].message.content)`,
     curl: `curl -sS ${origin}/v1/chat/completions \\\n  -H "Authorization: Bearer \${LF_API_KEY}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${activeAlias}","messages":[{"role":"user","content":"${ask}"}],"response_format":{"type":"json_object"}}'`,
-    cli: `# Run your exported .lkm directly on CPU (no database, no Docker, no LLM)\npython -m logicfoundry.manage serve ${modelSlug}.lkm --port 8095\n\n# Query it with any OpenAI-compatible client:\ncurl -sS http://127.0.0.1:8095/v1/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${modelSlug}","messages":[{"role":"user","content":"What policies do you cover?"}]}'`,
+    cli: `# Run the exported .lkm on any server with the lkm Python library\npip install "logicfoundry-lkm[serve] @ git+https://github.com/samsgates/logicfoundry"\nexport LKM_PUBLIC_KEY=<copy from Operations → Use outside LogicFoundry>\n\n# Serve it as an OpenAI-compatible API, paired with Qwen3 on CPU (or --llm none / ollama / openai)\nlkm serve ${modelSlug}.lkm --port 8095 --llm managed\n\n# Query it with any OpenAI-compatible client:\ncurl -sS http://127.0.0.1:8095/v1/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${modelSlug}","messages":[{"role":"user","content":"${ask}"}]}'`,
   };
 
   const stepDone = {
@@ -807,7 +807,7 @@ export default function Builder({
                 [
                   ["python", "Python (OpenAI SDK)"],
                   ["curl", "cURL"],
-                  ["cli", "Standalone CPU server"],
+                  ["cli", "Your own server (lkm)"],
                 ] as const
               ).map(([k, lbl]) => (
                 <button

@@ -1,0 +1,79 @@
+# Packaging for the standalone LKM runtime library (`pip install logicfoundry-lkm`).
+#
+# The LogicFoundry platform itself is still installed from requirements.lock
+# (see Makefile). This file builds a small wheel that contains the `lkm`
+# package plus only the dependency-light engine modules it reuses from
+# `logicfoundry/`, so the runtime has no database, cloud or document stack.
+# tests/test_lkm_library.py checks that the list below stays importable on its own.
+
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "logicfoundry-lkm"
+version = "1.0.0"
+description = "Run LogicFoundry Logical Knowledge Models (.lkm) anywhere, paired with any small LLM, behind an OpenAI-compatible API."
+readme = "docs/LKM_LIBRARY.md"
+requires-python = ">=3.10"
+license = { text = "Proprietary" }
+authors = [{ name = "LogicFoundry" }]
+keywords = ["lkm", "logicfoundry", "llm", "qwen3", "openai", "rules-engine", "rag"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+  "cryptography>=42",
+  "jsonschema>=4.18",
+  "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+serve = [
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "pydantic>=2.5",
+]
+
+[project.scripts]
+lkm = "lkm.cli:main"
+
+[tool.hatch.build.targets.wheel]
+only-include = [
+  "lkm",
+  "logicfoundry/__init__.py",
+  "logicfoundry/artifact.py",
+  "logicfoundry/common.py",
+  "logicfoundry/compose.py",
+  "logicfoundry/domains.py",
+  "logicfoundry/engine.py",
+  "logicfoundry/lint.py",
+  "logicfoundry/nlu.py",
+  "logicfoundry/rank.py",
+  "logicfoundry/relations.py",
+  "logicfoundry/serving.py",
+  "logicfoundry/teacher.py",
+  "logicfoundry/thinking.py",
+]
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+  "lkm",
+  "pyproject.toml",
+  "docs/LKM_LIBRARY.md",
+  "logicfoundry/__init__.py",
+  "logicfoundry/artifact.py",
+  "logicfoundry/common.py",
+  "logicfoundry/compose.py",
+  "logicfoundry/domains.py",
+  "logicfoundry/engine.py",
+  "logicfoundry/lint.py",
+  "logicfoundry/nlu.py",
+  "logicfoundry/rank.py",
+  "logicfoundry/relations.py",
+  "logicfoundry/serving.py",
+  "logicfoundry/teacher.py",
+  "logicfoundry/thinking.py",
+]

@@ -26,3 +26,7 @@ Restore with `make restore FILE=/protected/logicfoundry.zip` against an empty ta
 
 Retire a source via PATCH /lkm/v1/sources/{id}. Entitlement checks immediately block dependent answers. Set a legal hold where required. The operator retention command is `python -m logicfoundry.retention --tenant TENANT --days N`. Schedule it according to the tenant agreement and coordinate it with backup retention. It expires older conversation/proof state and purges eligible retired source material and affected artifacts, marking their digests withdrawn. Configure S3 noncurrent-version expiry and backup expiry outside the application. Database and object storage tombstones alone cannot erase an external backup. Test a tenant's actual retention policy before enabling automated purging.
 
+## Serving exported models on other hosts
+
+Exported `.lkm` files can run outside the platform with the `lkm` Python library ([LKM_LIBRARY.md](LKM_LIBRARY.md)). Give serving hosts the public key only: `GET /lkm/v1/signing-key` returns it, and Operations → Use outside LogicFoundry shows it. Keep LF_SIGNING_KEY on build processes. In production, set LF_SIGNING_KEY and LF_PUBLIC_KEY so every export verifies with one stable key; a development workspace signs with a per-installation key. Serving hosts should require an API key (`lkm serve --api-key`), keep signature checks on and run `lkm verify` before swapping a model file.
+
