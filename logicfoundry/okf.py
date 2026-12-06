@@ -21,6 +21,7 @@ import yaml
 
 from .documents import candidates as regex_candidates, lit, op, ref, slug
 from .engine import Invalid, typecheck
+from .common import WORD_NUMBERS, env_or_dotenv, normalize_number_text, read_dotenv
 
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 DEFAULT_MODEL = "deepseek-chat"
@@ -40,35 +41,6 @@ VALID_SECTION_KINDS = {
 }
 VALID_CONDITION_OPS = {"lte", "lt", "gte", "gt", "eq", "ne"}
 
-WORD_NUMBERS = {
-    "zero": "0",
-    "one": "1",
-    "two": "2",
-    "three": "3",
-    "four": "4",
-    "five": "5",
-    "six": "6",
-    "seven": "7",
-    "eight": "8",
-    "nine": "9",
-    "ten": "10",
-    "eleven": "11",
-    "twelve": "12",
-    "thirteen": "13",
-    "fourteen": "14",
-    "fifteen": "15",
-    "sixteen": "16",
-    "seventeen": "17",
-    "eighteen": "18",
-    "nineteen": "19",
-    "twenty": "20",
-    "thirty": "30",
-    "forty": "40",
-    "fifty": "50",
-    "sixty": "60",
-    "ninety": "90",
-    "hundred": "100",
-}
 
 OKF_JSON_SYSTEM_PROMPT = """You are a Knowledge Compiler for LogicFoundry (Logical Knowledge Models).
 Convert the provided source document chunk into a strict, lossless Open Knowledge Format (OKF v2) JSON object optimized for deterministic CPU retrieval, reasoning, and answer composition.
@@ -120,34 +92,13 @@ SYSTEM_PROMPT = OKF_JSON_SYSTEM_PROMPT
 
 
 def _read_dotenv(env_path: Path | None = None) -> dict[str, str]:
-    path = env_path or (Path(__file__).resolve().parents[1] / ".env")
-    if not path.exists():
-        return {}
-    out: dict[str, str] = {}
-    try:
-        for raw in path.read_text(encoding="utf-8").splitlines():
-            line = raw.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            k = k.strip()
-            v = v.strip().strip('"').strip("'")
-            if k:
-                out[k] = v
-    except OSError:
-        return {}
-    return out
+    return read_dotenv(env_path)
 
 
 def _env_or_dotenv(name: str, default: str = "") -> str:
     """Return explicit os.environ value if present; otherwise fall back to repo .env."""
-    if name in os.environ:
-        return os.environ[name].strip()
-    if os.getenv("LF_NO_DOTENV", "").strip().lower() not in ("1", "true", "yes"):
-        val = _read_dotenv().get(name)
-        if val is not None:
-            return val.strip()
-    return default
+    # Resolve the reader through this module so tests can patch okf._read_dotenv.
+    return env_or_dotenv(name, default, reader=lambda: _read_dotenv())
 
 
 def deepseek_model(override: str | None = None) -> str:
@@ -987,11 +938,7 @@ def _extract_factual_tokens(text: str) -> set[str]:
     return tokens
 
 
-def _normalize_number_text(text: str) -> str:
-    low = (text or "").lower()
-    for word, digit in WORD_NUMBERS.items():
-        low = re.sub(r"\b" + word + r"\b", digit, low)
-    return low
+_normalize_number_text = normalize_number_text
 
 
 def verify_okf_fidelity(

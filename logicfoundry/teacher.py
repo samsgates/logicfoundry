@@ -25,7 +25,6 @@ from typing import Any
 import httpx
 
 from .engine import evaluate, refs
-from .okf import _strip_fences, deepseek_config, deepseek_enabled
 
 TEACHER_PROMPT_VERSION = "teacher-v1.0"
 
@@ -509,6 +508,10 @@ def _enrich_with_deepseek(
     base_url: str | None = None,
 ) -> tuple[dict[str, Any] | None, str]:
     """Optional DeepSeek build-time teacher pass (cached deterministically)."""
+    # Imported lazily: okf pulls in the document stack (PyMuPDF, python-docx, YAML),
+    # which the standalone ``lkm`` runtime does not install.
+    from .okf import _strip_fences, deepseek_config
+
     key, used_model, endpoint = deepseek_config(
         api_key=api_key, model=llm_model, base_url=base_url
     )
@@ -619,6 +622,12 @@ def _enrich_with_deepseek(
         return None, "fallback"
 
 
+def _deepseek_enabled() -> bool:
+    from .okf import deepseek_enabled
+
+    return deepseek_enabled()
+
+
 def compile_knowledge(
     model: dict[str, Any],
     *,
@@ -645,7 +654,7 @@ def compile_knowledge(
     teacher_status = "deterministic"
     heldout_eval: list[dict[str, Any]] = []
 
-    if use_deepseek and deepseek_enabled() and (model.get("blocks") or model.get("goals")):
+    if use_deepseek and _deepseek_enabled() and (model.get("blocks") or model.get("goals")):
         enriched, status = _enrich_with_deepseek(model, cache_dir=cache_dir)
         teacher_status = status
         if enriched:

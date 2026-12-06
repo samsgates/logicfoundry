@@ -1,0 +1,34 @@
+# LKM server paired with Qwen3 on Ollama.
+#   LKM_PUBLIC_KEY=$(cat desk-loans.pub) LKM_API_KEYS=change-me docker compose up -d
+#   docker compose exec ollama ollama pull qwen3:1.7b
+services:
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama
+  lkm:
+    build:
+      context: ../..
+      dockerfile: examples/lkm/Dockerfile
+    command:
+      - serve
+      - /models/desk-loans.lkm
+      - --host
+      - 0.0.0.0
+      - --llm
+      - ollama
+      - --llm-url
+      - http://ollama:11434
+      - --llm-model
+      - qwen3:1.7b
+    environment:
+      LKM_PUBLIC_KEY: ${LKM_PUBLIC_KEY:?set LKM_PUBLIC_KEY to the signing public key}
+      LKM_API_KEYS: ${LKM_API_KEYS:-}
+    volumes:
+      - ./:/models:ro
+    ports:
+      - "8095:8095"
+    depends_on:
+      - ollama
+volumes:
+  ollama:

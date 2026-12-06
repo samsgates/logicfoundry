@@ -20,6 +20,7 @@ from .okf import (
 )
 from .rank import build_tfidf_index, train_reranker
 from .teacher import compile_knowledge
+from .serving import run_suite
 from .datasets import compile_dataset, dataset_candidates, is_dataset, resolve_mapping
 
 DATASET_RAW_KEEP = 5000
@@ -37,38 +38,6 @@ def enqueue(t, kind, inputs, actor):
             "attempts": 0,
         },
     )
-
-
-def run_suite(model, cases):
-    results = []
-    for i, c in enumerate(cases):
-        actual = evaluate(model, c["goal"], c.get("facts", {}), as_of=c.get("as_of"))
-        ok = (
-            actual["status"] == c["status"]
-            and ("output" not in c or c["output"] == actual["output"])
-            and set(c.get("citations", [])) <= set(actual["citations"])
-        )
-        results.append(
-            {
-                "case": i,
-                "goal": c["goal"],
-                "passed": ok,
-                "expected": {k: c[k] for k in ("status", "output") if k in c},
-                "actual": actual,
-            }
-        )
-    goals = {}
-    for row in results:
-        g = goals.setdefault(row["goal"], {"passed": 0, "total": 0})
-        g["passed"] += int(row["passed"])
-        g["total"] += 1
-    return {
-        "goals": goals,
-        "passed": sum(r["passed"] for r in results),
-        "total": len(results),
-        "qualified": bool(results) and all(r["passed"] for r in results),
-        "cases": results,
-    }
 
 
 def evaluate_scorecard(model, db, extras):

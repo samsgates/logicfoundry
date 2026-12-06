@@ -39,6 +39,19 @@ LogicFoundry pairs its deterministic Logical Knowledge Model (verified OKF v2, t
 - **At runtime**, local Qwen can assist with intent, query expansion, and prose on retrieval answers. A typed result is rendered from the LKM. General policy questions recognized by the router quote compiled passages. Other generated responses have checks for material values and citation IDs. The proof inspector shows which stages ran.
 - **6-step Model Builder:** Open **Model Builder** in the sidebar to `Create → Knowledge (OKF) → Compile → Build → Playground → Export` (`.lkm` or OKF `.zip`), or serve any exported `.lkm` standalone via `.venv/bin/python -m logicfoundry.manage serve model.lkm --port 8095`.
 
+## Run a model outside LogicFoundry (`lkm` Python library)
+
+The `lkm` library (`pip install "logicfoundry-lkm[serve]"`, built from this repository's `pyproject.toml`) loads an exported `.lkm` file on any server, pairs it with a small LLM (Qwen3 on llama.cpp by default, or Ollama, vLLM, LM Studio or any OpenAI-compatible API), and serves an OpenAI-compatible `/v1/chat/completions` API. It reuses the platform's engine modules, so decisions and citations match the platform.
+
+```bash
+export LKM_PUBLIC_KEY=$(cat examples/lkm/desk-loans.pub)
+lkm verify examples/lkm/desk-loans.lkm
+lkm serve examples/lkm/desk-loans.lkm --port 8095            # Qwen3-1.7B on CPU, downloaded on first run
+lkm serve examples/lkm/desk-loans.lkm --llm none             # deterministic LKM only
+```
+
+In the workspace, **Ship → Operations → Use outside LogicFoundry** gives the download links, the signing key and copy-ready commands. The complete guide is [docs/LKM_LIBRARY.md](docs/LKM_LIBRARY.md).
+
 The developer profile uses SQLite and local content-addressed blobs. The Compose profile uses PostgreSQL, MinIO, separate control and runtime services, an asynchronous worker, and a durable fixture connector. Both use the same compiler, evaluator and public interfaces. The Node frontend on port 3000 proxies same-origin API calls. The local Python API on port 8090 also serves interactive OpenAPI documentation at /docs.
 
 ## Turn a training dataset into an LKM

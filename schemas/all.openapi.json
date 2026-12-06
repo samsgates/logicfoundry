@@ -2655,6 +2655,23 @@
         "summary": "Search"
       }
     },
+    "/lkm/v1/signing-key": {
+      "get": {
+        "description": "Public half of the key that signs exported .lkm files.\n\nGive it to the `lkm` library (LKM_PUBLIC_KEY / --public-key) so a host\noutside the platform can verify that a .lkm file came from this workspace.",
+        "operationId": "signing_key_endpoint_lkm_v1_signing_key_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Signing Key Endpoint"
+      }
+    },
     "/lkm/v1/sources/{sid}": {
       "delete": {
         "description": "Remove a knowledge source from its model's draft. Recompile and rebuild to ship it.",

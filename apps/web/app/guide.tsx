@@ -36,7 +36,7 @@ export const GUIDES: Record<string, Guide> = {
       "Knowledge: add documents or a training dataset on the Knowledge screen. No fine-tuning needed.",
       "Compile: turn the documents into concepts, rules and synthetic questions.",
       "Build & test: train the CPU model, read its quality score, then test it in the Playground.",
-      "Export: download the portable .lkm file or copy the API snippet.",
+      "Export: download the portable .lkm file or copy the API snippet. To run it on your own servers, see Ship → Operations → Use outside LogicFoundry.",
     ],
     tips: [
       "Switch between existing models with the model picker at the top of the screen.",
@@ -102,11 +102,17 @@ export const GUIDES: Record<string, Guide> = {
   },
   Operations: {
     summary:
-      "Run the workspace: engine health, background jobs, access, API keys and connectors.",
+      "Run the workspace: engine health, background jobs, access, API keys, connectors, and your models on other servers.",
     steps: [
       "Health: start or benchmark the local SLM engine (llama.cpp) and watch worker jobs.",
       "Access & keys: grant people a role on this project, create API keys and read the audit log.",
       "Connectors: register an HTTP tool that rules can call (administrator only).",
+      "Use outside LogicFoundry: download a build, copy the signing key, then install the lkm Python library and run `lkm serve model.lkm` to serve it as an OpenAI-compatible API with Qwen3 or any small LLM.",
+    ],
+    tips: [
+      "lkm runs the same engine and input rules as this workspace, so an exported build makes the same decisions on your server.",
+      "Pair it with Qwen3 on llama.cpp (downloaded for you), Ollama, vLLM or any OpenAI-compatible API, or run it with no LLM at all.",
+      "The complete guide is docs/LKM_LIBRARY.md in the repository, linked from the tab.",
     ],
   },
 };

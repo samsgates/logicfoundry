@@ -21,7 +21,8 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException
 
-BASE = Path(os.getenv("LF_DATA", ".logicfoundry")).resolve()
+from .common import BASE, canonical, sha
+
 BASE.mkdir(parents=True, exist_ok=True)
 DB = os.getenv("DATABASE_URL", "sqlite:///" + str(BASE / "catalog.sqlite"))
 engine = create_engine(
@@ -48,16 +49,6 @@ connvar = contextvars.ContextVar("lf_connection", default=None)
 
 def ident():
     return str(uuid.uuid4())
-
-
-def canonical(obj):
-    return json.dumps(
-        obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
-    ).encode()
-
-
-def sha(b):
-    return hashlib.sha256(b).hexdigest()
 
 
 def init():

@@ -670,6 +670,25 @@ def okf_status(req: Request):
     }
 
 
+@r.get("/signing-key")
+def signing_key_endpoint(req: Request):
+    """Public half of the key that signs exported .lkm files.
+
+    Give it to the `lkm` library (LKM_PUBLIC_KEY / --public-key) so a host
+    outside the platform can verify that a .lkm file came from this workspace.
+    """
+    principal(req)
+    from .artifact import public_key_b64
+
+    return {
+        "algorithm": "ed25519",
+        "public_key": public_key_b64(),
+        "key_id": os.getenv("LF_KEY_ID", "default"),
+        "environment_variable": "LKM_PUBLIC_KEY",
+        "development_key": not os.getenv("LF_PUBLIC_KEY"),
+    }
+
+
 @r.get("/thinking/status")
 def thinking_status_endpoint(req: Request):
     principal(req)

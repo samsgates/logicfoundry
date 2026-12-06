@@ -19,6 +19,7 @@ import { json, root, waitJob, Row, Space } from "./client";
 import { evaluateModel, EvaluationInput } from "./sdk";
 import { Tip } from "./guide";
 import { DatasetImport, DatasetStructure } from "./knowledge";
+import LibraryGuide from "./library";
 
 const DATASET_RE = /\.(jsonl|ndjson|json|csv|tsv)$/i;
 
@@ -48,7 +49,7 @@ const SUBTITLES: Record<string, string> = {
   Evaluations: "Check that a build answers correctly before you deploy it.",
   Deployments: "Release a build to an environment, or roll back.",
   Operations:
-    "Engine health, background jobs, access, API keys and connectors.",
+    "Engine health, background jobs, access, API keys, connectors, and running models outside LogicFoundry.",
 };
 export default function Workbench({
   page,
@@ -1009,7 +1010,15 @@ export default function Workbench({
         {/* OPERATIONS */}
         {page === "Operations" && (
           <>
-            {tabs(["Health", "Access & keys", "Connectors"])}
+            {tabs([
+              "Health",
+              "Access & keys",
+              "Connectors",
+              "Use outside LogicFoundry",
+            ])}
+            {tab === "Use outside LogicFoundry" && (
+              <LibraryGuide space={space} mid={mid} />
+            )}
             {tab === "Health" && (
               <>
                 <div className="stats">
