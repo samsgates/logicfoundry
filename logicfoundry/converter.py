@@ -25,9 +25,10 @@ def main():
     except ImportError:
         pass
     from .documents import extract
+    from .datasets import max_input_bytes
 
     try:
-        data = sys.stdin.buffer.read(50 * 1024**2 + 1)
+        data = sys.stdin.buffer.read(max_input_bytes() + 1)
         blocks = extract(sys.argv[1], data)
         sys.stdout.write(json.dumps({"blocks": blocks}))
     except Exception as e:

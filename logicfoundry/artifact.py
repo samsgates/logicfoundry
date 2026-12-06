@@ -313,6 +313,42 @@ def unpack(raw):
     return model, db
 
 
+_MODEL_INDEX_CACHE: dict = {}
+_MODEL_INDEX_LOCK = threading.Lock()
+
+
+def _model_index(model):
+    """Per-loaded-model lookup tables (block map, tag postings), built once.
+
+    Keeps per-query retrieval cost independent of corpus size for large
+    dataset-compiled models instead of rescanning every block on each request.
+    """
+    key = id(model)
+    with _MODEL_INDEX_LOCK:
+        hit = _MODEL_INDEX_CACHE.get(key)
+        if hit is not None and hit[0] is model and hit[1]["n"] == len(model["blocks"]):
+            return hit[1]
+    blocks = {b["id"]: b for b in model["blocks"]}
+    by_tag: dict = {}
+    by_lower_id: dict = {}
+    for bid, b in blocks.items():
+        by_lower_id.setdefault(bid.lower(), []).append(bid)
+        for t in {str(t).lower() for t in (b.get("tags") or [])}:
+            by_tag.setdefault(t, []).append(bid)
+    idx = {
+        "n": len(model["blocks"]),
+        "blocks": blocks,
+        "ids": frozenset(blocks),
+        "by_tag": by_tag,
+        "by_lower_id": by_lower_id,
+    }
+    with _MODEL_INDEX_LOCK:
+        if len(_MODEL_INDEX_CACHE) >= _DB_CACHE_MAX:
+            _MODEL_INDEX_CACHE.pop(next(iter(_MODEL_INDEX_CACHE)))
+        _MODEL_INDEX_CACHE[key] = (model, idx)
+    return idx
+
+
 def retrieve(
     model,
     db,
@@ -336,8 +372,9 @@ def retrieve(
     if not raw_words:
         return []
     words = [w for w in raw_words if w not in STOPWORDS] or raw_words
-    blocks = {b["id"]: b for b in model["blocks"]}
-    filtered_visible = set(visible) & set(blocks)
+    midx = _model_index(model)
+    blocks = midx["blocks"]
+    filtered_visible = set(visible) & midx["ids"]
     if concept_type:
         ct = concept_type.strip().lower()
         filtered_visible = {
@@ -357,10 +394,14 @@ def retrieve(
         return []
 
     aliases = model.get("aliases", {})
+    q_low = query.lower()
+    # Whole-word alias matching: short domain abbreviations ("apr", "er", "cod")
+    # must not fire inside unrelated words ("approve", "order", "code").
     expanded = [
         w
         for key, v in aliases.items()
-        if key.lower() in query.lower()
+        if key.strip()
+        and re.search(r"(?<!\w)" + re.escape(key.lower().strip()) + r"(?!\w)", q_low)
         for w in re.findall(r"\w+", v.lower())
         if w not in STOPWORDS
     ]
@@ -371,9 +412,17 @@ def retrieve(
         if has_okf_cols
         else "bm25(blocks)"
     )
-    allowed_json = json.dumps(sorted(filtered_visible))
+    # When every block is visible (the common case) skip the per-query id filter,
+    # which otherwise serializes the whole corpus into each SQL statement.
+    unrestricted = len(filtered_visible) == len(midx["ids"])
+    allowed_json = "[]" if unrestricted else json.dumps(sorted(filtered_visible))
+    id_filter = "" if unrestricted else "and id in (select value from json_each(?)) "
+    q_filter = "" if unrestricted else "and block_id in (select value from json_each(?)) "
     lists: list[list[str]] = []
     limit = max(k * 4, 32)
+
+    def _params(match, n):
+        return (match, n) if unrestricted else (match, allowed_json, n)
 
     with lock:
         if 2 <= len(words) <= 8:
@@ -381,9 +430,9 @@ def retrieve(
                 r[0]
                 for r in c.execute(
                     f"select id from blocks where blocks match ? "
-                    f"and id in (select value from json_each(?)) "
+                    f"{id_filter}"
                     f"order by {bm25_expr}, id limit ?",
-                    (" AND ".join('"' + w + '"' for w in words), allowed_json, limit),
+                    _params(" AND ".join('"' + w + '"' for w in words), limit),
                 )
             ]
             if and_hits:
@@ -395,9 +444,9 @@ def retrieve(
                     r[0]
                     for r in c.execute(
                         f"select id from blocks where blocks match ? "
-                        f"and id in (select value from json_each(?)) "
+                        f"{id_filter}"
                         f"order by {bm25_expr}, id limit ?",
-                        (" OR ".join('"' + w + '"' for w in terms), allowed_json, limit),
+                        _params(" OR ".join('"' + w + '"' for w in terms), limit),
                     )
                 ]
                 if or_hits:
@@ -409,26 +458,22 @@ def retrieve(
                 r[0]
                 for r in c.execute(
                     "select block_id from questions where questions match ? "
-                    "and block_id in (select value from json_each(?)) "
+                    f"{q_filter}"
                     "order by bm25(questions), block_id limit ?",
-                    (" OR ".join('"' + w + '"' for w in words), allowed_json, limit * 2),
+                    _params(" OR ".join('"' + w + '"' for w in words), limit * 2),
                 )
             ]
             q_hits = list(dict.fromkeys(q_hits_raw))[:limit]
             if q_hits:
                 lists.append(q_hits)
 
-    # Exact identifier, tag, and entity match channel
-    word_set = set(words)
-    direct = [
-        i
-        for i in sorted(filtered_visible)
-        if i.lower() in raw_words
-        or bool(
-            word_set
-            & {str(t).lower() for t in (blocks.get(i, {}).get("tags") or [])}
-        )
-    ]
+    # Exact identifier, tag, and entity match channel (indexed lookups)
+    direct_ids: set = set()
+    for w in set(raw_words):
+        direct_ids.update(midx["by_lower_id"].get(w, ()))
+    for w in set(words):
+        direct_ids.update(midx["by_tag"].get(w, ()))
+    direct = sorted(direct_ids & filtered_visible)
     if direct:
         lists.append(direct)
 

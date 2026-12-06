@@ -18,8 +18,13 @@ def block(i, text, loc):
 
 def extract(name, data):
     ext = Path(name).suffix.lower()
-    if len(data) > 50 * 1024 * 1024:
-        raise Invalid("50 MiB limit exceeded")
+    from .datasets import extract_dataset, is_dataset, max_upload_bytes
+
+    limit = max_upload_bytes(name)
+    if len(data) > limit:
+        raise Invalid(f"{limit // 1024**2} MiB limit exceeded")
+    if is_dataset(name):
+        return extract_dataset(name, data)
     out = []
     if ext in (".txt", ".md"):
         if b"\0" in data:

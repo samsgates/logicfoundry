@@ -4,7 +4,7 @@ import time, os
 from datetime import datetime, timezone
 from fastapi import APIRouter, Request
 from .storage import *
-from .access import principal, scope, permit, object_for, itemlist, visible
+from .access import principal, scope, permit, object_for, itemlist, visible, all_visible
 
 r = APIRouter(prefix="/lkm/v1")
 
@@ -136,9 +136,8 @@ def shadow(alias: str, req: Request, b: dict):
     if build["model"] != a["model"]:
         fail(409, "Cross-model comparison")
     candidate, _ = unpack(readblob(p["tenant"], build["digest"]))
-    if len(allowed) != len(m["blocks"]) or any(
-        v.get("source") and not visible(p, a["model"], v["source"])
-        for v in candidate["blocks"]
+    if len(allowed) != len(m["blocks"]) or not all_visible(
+        p, a["model"], candidate["blocks"]
     ):
         fail(403, "Restricted comparison")
     return {

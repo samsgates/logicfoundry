@@ -3,7 +3,7 @@
 import copy, itertools, json, time
 from fastapi import APIRouter, Request
 from .storage import *
-from .access import principal, permit, scope, object_for, visible
+from .access import principal, permit, scope, object_for, visible, all_visible
 from .control import checked_draft
 from .artifact import unpack
 from .engine import evaluate
@@ -62,7 +62,7 @@ def compare(mid: str, baseline: str, req: Request):
     if b["model"] != mid:
         fail(409, "Select a build of the same model")
     old, _ = unpack(readblob(p["tenant"], b["digest"]))
-    if any(x.get("source") and not visible(p, mid, x["source"]) for x in old["blocks"]):
+    if not all_visible(p, mid, old["blocks"]):
         fail(403, "Baseline evidence unavailable")
     return {"witnesses": witnesses(old, m["draft"])}
 

@@ -84,3 +84,10 @@ class ModelDefinition(BaseModel):
     blocks: list[dict[str, Any]]
     tools: dict[str, dict[str, Any]] = Field(default_factory=dict)
     examples: list[dict[str, Any]] = Field(default_factory=list)
+    domain: Literal[
+        "general", "medical", "banking", "ecommerce", "insurance", "telecom"
+    ] = Field(
+        default="general",
+        description="Enterprise domain profile: terminology aliases, PII redaction, "
+        "escalation triggers, answer threshold and disclaimer.",
+    )

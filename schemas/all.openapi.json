@@ -52,10 +52,39 @@
             "title": "N",
             "type": "integer"
           },
+          "response_format": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Format"
+          },
           "stream": {
             "default": false,
             "title": "Stream",
             "type": "boolean"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "fast",
+                  "deep",
+                  "off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
           },
           "tool_choice": {
             "default": "auto",
@@ -192,6 +221,17 @@
             ],
             "title": "As Of"
           },
+          "concept_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Type"
+          },
           "limit": {
             "default": 8,
             "maximum": 100.0,
@@ -208,6 +248,20 @@
             "minLength": 1,
             "title": "Query",
             "type": "string"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
           }
         },
         "required": [
@@ -1073,6 +1127,23 @@
         "summary": "Writes"
       }
     },
+    "/lkm/v1/domains": {
+      "get": {
+        "description": "Enterprise domain profiles a model can adopt (terminology, redaction, escalation, disclaimer).",
+        "operationId": "domains_lkm_v1_domains_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Domains"
+      }
+    },
     "/lkm/v1/evaluate": {
       "post": {
         "operationId": "native_lkm_v1_evaluate_post",
@@ -1590,6 +1661,62 @@
         "summary": "Compare"
       }
     },
+    "/lkm/v1/models/{mid}/compile": {
+      "post": {
+        "description": "Step 3: Compile all ready OKF sources into draft + Knowledge Compiler + Teacher pass + report.",
+        "operationId": "compile_model_lkm_v1_models__mid__compile_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mid",
+            "required": true,
+            "schema": {
+              "title": "Mid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "B"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compile Model"
+      }
+    },
     "/lkm/v1/models/{mid}/draft": {
       "get": {
         "operationId": "draft_lkm_v1_models__mid__draft_get",
@@ -1674,6 +1801,94 @@
         "summary": "Edit"
       }
     },
+    "/lkm/v1/models/{mid}/export-okf": {
+      "get": {
+        "description": "Step 6: Export all OKF Markdown documents and compiled concept graph as a clean ZIP.",
+        "operationId": "export_okf_bundle_lkm_v1_models__mid__export_okf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mid",
+            "required": true,
+            "schema": {
+              "title": "Mid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Okf Bundle"
+      }
+    },
+    "/lkm/v1/models/{mid}/feedback": {
+      "post": {
+        "description": "Step 5: Save Playground thumbs-up/down turn as feedback & optional eval test case.",
+        "operationId": "record_feedback_lkm_v1_models__mid__feedback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mid",
+            "required": true,
+            "schema": {
+              "title": "Mid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "B",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Feedback"
+      }
+    },
     "/lkm/v1/models/{mid}/import": {
       "post": {
         "operationId": "import_bundle_lkm_v1_models__mid__import_post",
@@ -1719,6 +1934,62 @@
           }
         },
         "summary": "Import Bundle"
+      }
+    },
+    "/lkm/v1/models/{mid}/quick-build": {
+      "post": {
+        "description": "Step 4: One-click build for Simple mode \u2014 auto-approves, trains CPU NLU/Reranker, packs .lkm v2 & publishes :preview.",
+        "operationId": "quick_build_lkm_v1_models__mid__quick_build_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mid",
+            "required": true,
+            "schema": {
+              "title": "Mid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "B"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Quick Build"
       }
     },
     "/lkm/v1/models/{mid}/reviews": {
@@ -1803,6 +2074,55 @@
           }
         },
         "summary": "Review"
+      }
+    },
+    "/lkm/v1/models/{mid}/settings": {
+      "patch": {
+        "operationId": "model_settings_lkm_v1_models__mid__settings_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mid",
+            "required": true,
+            "schema": {
+              "title": "Mid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "B",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Model Settings"
       }
     },
     "/lkm/v1/models/{mid}/sources": {
@@ -1961,6 +2281,22 @@
         "summary": "Capabilities"
       }
     },
+    "/lkm/v1/okf/status": {
+      "get": {
+        "operationId": "okf_status_lkm_v1_okf_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Okf Status"
+      }
+    },
     "/lkm/v1/projects": {
       "get": {
         "operationId": "projects_lkm_v1_projects_get",
@@ -2080,6 +2416,45 @@
           }
         },
         "summary": "Proof"
+      }
+    },
+    "/lkm/v1/quick-models": {
+      "post": {
+        "description": "Step 1: Create (or reuse) a project and model in a single call, defaulting to Simple mode.",
+        "operationId": "quick_model_lkm_v1_quick_models_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "B",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Quick Model"
       }
     },
     "/lkm/v1/receipts/{rid}": {
@@ -2325,6 +2700,128 @@
         "summary": "Preview"
       }
     },
+    "/lkm/v1/sources/{sid}/convert-okf": {
+      "post": {
+        "operationId": "convert_source_okf_lkm_v1_sources__sid__convert_okf_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Convert Source Okf"
+      }
+    },
+    "/lkm/v1/sources/{sid}/okf": {
+      "get": {
+        "operationId": "source_okf_lkm_v1_sources__sid__okf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Source Okf"
+      },
+      "put": {
+        "description": "Step 2: Save user-edited OKF Markdown, re-parse, re-anchor, re-verify fidelity & extract candidates.",
+        "operationId": "update_source_okf_lkm_v1_sources__sid__okf_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "title": "Sid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "B",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Source Okf"
+      }
+    },
     "/lkm/v1/sources/{sid}/original": {
       "get": {
         "operationId": "original_lkm_v1_sources__sid__original_get",
@@ -2360,6 +2857,54 @@
           }
         },
         "summary": "Original"
+      }
+    },
+    "/lkm/v1/thinking/start": {
+      "post": {
+        "operationId": "thinking_start_endpoint_lkm_v1_thinking_start_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Thinking Start Endpoint"
+      }
+    },
+    "/lkm/v1/thinking/status": {
+      "get": {
+        "operationId": "thinking_status_endpoint_lkm_v1_thinking_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Thinking Status Endpoint"
+      }
+    },
+    "/lkm/v1/thinking/test": {
+      "post": {
+        "operationId": "thinking_test_endpoint_lkm_v1_thinking_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Thinking Test Endpoint"
       }
     },
     "/lkm/v1/tools": {

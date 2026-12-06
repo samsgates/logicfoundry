@@ -52,14 +52,33 @@ def object_for(p, kind, id):
     return v
 
 
-def visible(p, mid, sid):
-    s = get(p["tenant"], "sources", sid, True)
+def _source_visible(p, mid, s):
     return bool(
         s
         and s["model"] == mid
         and not s.get("retired")
         and (s.get("readers") is None or p["actor"] in s["readers"])
     )
+
+
+def visible(p, mid, sid):
+    return _source_visible(p, mid, get(p["tenant"], "sources", sid, True))
+
+
+def visible_sources(p, mid, blocks):
+    """Visibility per distinct source of ``blocks``: one lookup per source, not per block.
+
+    Source records carry their compiled sections, so re-reading one for every
+    block made large (dataset) models cost seconds per request.
+    """
+    return {
+        sid: visible(p, mid, sid)
+        for sid in {b.get("source") for b in blocks if b.get("source")}
+    }
+
+
+def all_visible(p, mid, blocks):
+    return all(visible_sources(p, mid, blocks).values())
 
 
 def itemlist(p, k):
@@ -71,7 +90,7 @@ def itemlist(p, k):
             )
         except HTTPException:
             continue
-        if k == "sources" and not visible(p, v["model"], v["id"]):
+        if k == "sources" and not _source_visible(p, v["model"], v):
             continue
         out.append(v)
     return out

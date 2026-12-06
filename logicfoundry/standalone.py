@@ -25,6 +25,14 @@ from .compose import (
     stream_chunks,
 )
 from .contracts import ChatRequest, Evaluate, Retrieve
+from .domains import (
+    escalation_frame,
+    escalation_result,
+    get_profile,
+    merged_aliases,
+    threshold_for,
+    with_disclaimer,
+)
 from .engine import active_evidence, evaluate, result
 from .nlu import understand
 from .rank import DEFAULT_ANSWERABILITY_THRESHOLD
@@ -50,7 +58,10 @@ def create_standalone_app(
     raw = path.read_bytes()
     digest = sha(raw)
     model, db, extras = unpack_bundle(raw, verify_signature=verify_signature)
+    if model.get("domain"):
+        model["aliases"] = merged_aliases(model)
     extras = _ensure_v2_extras(model, extras)
+    profile = get_profile(model.get("domain"))
     name = model_name or path.stem
 
     app = FastAPI(title=f"LogicFoundry Standalone LKM ({name})", version="2.0.0")
@@ -141,19 +152,24 @@ def create_standalone_app(
         if last.get("role") != "user" or not isinstance(last.get("content"), str):
             raise HTTPException(status_code=400, detail="Expected user message")
         q = last["content"][:12000]
+        slm_q = profile.redact_text(q)
+        escalation = profile.check_escalation(q)
         effective_thinking = b.get("thinking") or thinking_mode()
         slm_json_fulfilled = False
         nlu_info = understand(
             model, q, nlu_data=extras.get("nlu"), messages=messages
         )
         nlu_info, _ = hybrid_nlu_assist(
-            model, q, nlu_info, effort=effective_thinking
+            model, slm_q, nlu_info, effort="off" if escalation else effective_thinking
         )
         goal = nlu_info["goal"]
         facts = dict(nlu_info["facts"])
         dialogue_act = nlu_info["dialogue_act"]
 
-        if nlu_info["route"] == "greeting":
+        if escalation:
+            frame = escalation_frame(escalation)
+            ans = escalation_result(escalation, profile)
+        elif nlu_info["route"] == "greeting":
             frame = compose_greeting(model)
             ans = result("answered", "greeting", output={"answer": frame["text"]})
         elif nlu_info["route"] == "clarify_goal" and nlu_info["alternatives"]:
@@ -176,7 +192,9 @@ def create_standalone_app(
                 effort=effective_thinking,
                 slm_hint_query=nlu_info.get("slm_search_query"),
             )
-            threshold = float(reranker.get("threshold", DEFAULT_ANSWERABILITY_THRESHOLD))
+            threshold = threshold_for(
+                profile, float(reranker.get("threshold", DEFAULT_ANSWERABILITY_THRESHOLD))
+            )
             top_score = passages[0]["score"] if passages else 0.0
             top_feats = passages[0].get("features", {}) if passages else {}
             has_signal = bool(passages) and (
@@ -198,7 +216,7 @@ def create_standalone_app(
                     style=style,
                 )
                 frame, synth_meta = hybrid_synthesize(
-                    q,
+                    slm_q,
                     frame,
                     passages=chosen,
                     dialogue_act=dialogue_act,
@@ -234,7 +252,7 @@ def create_standalone_app(
                     if blk["id"] in set(ans.get("citations") or [])
                 ]
                 frame, synth_meta = hybrid_synthesize(
-                    q,
+                    slm_q,
                     frame,
                     passages=cited_blocks,
                     decision=ans.get("output") if isinstance(ans.get("output"), dict) else None,
@@ -258,7 +276,7 @@ def create_standalone_app(
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
         else:
-            content = frame["text"]
+            content = with_disclaimer(frame["text"], profile, ans.get("status"), ans.get("goal"))
 
         base_resp = {
             "id": "chatcmpl-" + str(uuid.uuid4()),

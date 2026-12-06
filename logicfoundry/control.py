@@ -1,11 +1,13 @@
 import copy, io, os, re, time
 from fastapi import APIRouter, Request, UploadFile, File, Form, Response
 from .storage import *
-from .access import principal, permit, scope, object_for, itemlist, visible
+from .access import principal, permit, scope, object_for, itemlist, visible, all_visible
 from .engine import validate, evaluate
 from .artifact import unpack
 from .jobs import enqueue
 from .packs import empty
+from .domains import PROFILES, validate_domain
+from .datasets import DATASET_EXTENSIONS, max_upload_bytes
 
 r = APIRouter(prefix="/lkm/v1")
 
@@ -32,10 +34,7 @@ def model_for(p, id):
 
 def checked_draft(p, id):
     m = model_for(p, id)
-    if any(
-        b.get("source") and not visible(p, id, b["source"])
-        for b in m["draft"]["blocks"]
-    ):
+    if not all_visible(p, id, m["draft"]["blocks"]):
         fail(403, "Draft contains restricted material")
     return m
 
@@ -46,6 +45,13 @@ def public_model(m):
         for k, v in m.items()
         if k not in ("draft", "approval", "compiled")
     }
+
+
+def _domain_or_422(value) -> str:
+    try:
+        return validate_domain(value)
+    except ValueError as e:
+        fail(422, str(e))
 
 
 def _slugify(name: str) -> str:
@@ -124,6 +130,13 @@ def workspace(req: Request):
             for j in itemlist(p, "jobs")[:50]
         ],
     }
+
+
+@r.get("/domains")
+def domains(req: Request):
+    """Enterprise domain profiles a model can adopt (terminology, redaction, escalation, disclaimer)."""
+    principal(req)
+    return [prof.public() for prof in PROFILES.values()]
 
 
 @r.post("/projects", status_code=201)
@@ -214,6 +227,9 @@ def quick_model(req: Request, b: dict):
         for q in (b.get("sample_questions") or [])
         if isinstance(q, str) and q.strip()
     ][:20]
+    domain = _domain_or_422(b.get("domain"))
+    draft = empty()
+    draft["domain"] = domain
     created = put(
         p["tenant"],
         "models",
@@ -223,7 +239,8 @@ def quick_model(req: Request, b: dict):
             "project": proj["id"],
             "workflow_mode": workflow_mode,
             "sample_questions": sample_qs,
-            "draft": empty(),
+            "domain": domain,
+            "draft": draft,
             "author": p["actor"],
             "approval": None,
         },
@@ -251,6 +268,13 @@ def model_settings(mid: str, req: Request, b: dict):
         updates["sample_questions"] = [
             str(q).strip() for q in b["sample_questions"] if isinstance(q, str) and q.strip()
         ][:20]
+    if "domain" in b:
+        # The profile is part of the approved snapshot, so a change re-requires review.
+        domain = _domain_or_422(b["domain"])
+        updates["domain"] = domain
+        if m["draft"].get("domain", "general") != domain:
+            updates["draft"] = {**m["draft"], "domain": domain}
+            updates["approval"] = None
     return public_model(put(p["tenant"], "models", {**m, **updates}, mid, m["rev"]))
 
 
@@ -272,6 +296,11 @@ def edit(mid: str, req: Request, b: dict):
     for key in ("fields", "goals", "rules", "blocks", "examples", "tools", "issues"):
         if key not in d:
             fail(422, "Missing draft field " + key)
+    if "domain" in d:
+        d = {**d, "domain": _domain_or_422(d["domain"])}
+    elif m["draft"].get("domain"):
+        # Editors that predate domain profiles must not silently drop the setting.
+        d = {**d, "domain": m["draft"]["domain"]}
     return put(
         p["tenant"],
         "models",
@@ -286,15 +315,20 @@ async def upload(mid: str, req: Request, file: UploadFile = File(...)):
     p = principal(req)
     write(p)
     m = checked_draft(p, mid)
+    name = file.filename or ""
+    ext = os.path.splitext(name)[1].lower()
+    if not re.search(r"\.(pdf|docx?|md|txt)$", name, re.I) and ext not in DATASET_EXTENSIONS:
+        fail(
+            422,
+            "Unsupported format. Use PDF, DOC, DOCX, Markdown or text documents, "
+            "or a dataset (" + ", ".join(sorted(DATASET_EXTENSIONS)) + ")",
+        )
+    limit = max_upload_bytes(name)
     data = bytearray()
     while chunk := await file.read(1024 * 1024):
         data.extend(chunk)
-        if len(data) > 50 * 1024**2:
-            fail(413, "File exceeds 50 MiB")
-    if not file.filename or not re.search(
-        r"\.(pdf|docx?|md|txt)$", file.filename, re.I
-    ):
-        fail(422, "Unsupported format")
+        if len(data) > limit:
+            fail(413, f"File exceeds {limit // 1024**2} MiB")
     t = p["tenant"]
     digest = blob(t, bytes(data))
     previous = next(
@@ -366,6 +400,13 @@ def source_okf(sid: str, req: Request):
         fail(404, "Resource unavailable")
     md = s.get("okf_markdown")
     if not md:
+        total = ((s.get("okf_json") or {}).get("sections_total"))
+        if total:
+            fail(
+                404,
+                f"This dataset compiled into {total} sections, too many to edit as one OKF "
+                "document. Fix the dataset and upload it again, or export the built model.",
+            )
         fail(404, "OKF document not generated for this source")
     stem = re.sub(r"\.[^.]+$", "", s["name"])
     return Response(
@@ -1052,10 +1093,7 @@ def export(bid: str, req: Request):
     checked_draft(p, b["model"])
     raw = readblob(p["tenant"], b["digest"])
     model, _ = unpack(raw)
-    if any(
-        x.get("source") and not visible(p, b["model"], x["source"])
-        for x in model["blocks"]
-    ):
+    if not all_visible(p, b["model"], model["blocks"]):
         fail(403, "Bundle contains restricted evidence")
     return Response(
         raw,

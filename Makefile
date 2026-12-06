@@ -11,7 +11,7 @@ seed:
 dev:
 	LF_DEMO=1 $(PY) -m scripts.dev
 test:
-	$(PY) -m unittest discover -s tests -v
+	LF_DATA=$$(mktemp -d) $(PY) -m unittest discover -s tests -v
 e2e:
 	cd apps/web && npm run build
 	$(PY) tests/integration.py --browser
