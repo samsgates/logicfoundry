@@ -887,3 +887,314 @@ pre {
     grid-template-columns: 1fr;
   }
 }
+
+/* 6-step Model Builder, Scorecard, Pipeline Inspector & Feedback */
+.stepper {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin: 14px 0 18px;
+}
+.stepbtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.stepbtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.stepbtn.done {
+  border-color: var(--tint);
+  color: var(--text);
+}
+.stepbtn.active {
+  border-color: var(--mint);
+  background: var(--tint);
+  color: var(--mint);
+}
+.stepnum {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+}
+.stepbtn.active .stepnum,
+.stepbtn.done .stepnum {
+  border-color: var(--mint);
+  color: var(--mint);
+}
+.buildergrid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 16px;
+}
+.pillrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+}
+.row.between,
+.actions.between {
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.active-row {
+  background: var(--hover);
+}
+.okbanner {
+  border-color: var(--mint);
+  color: var(--mint);
+}
+.warnbox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #ae765d;
+  background: var(--canvas);
+}
+.warnbox b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #e2a486;
+}
+.warnbox small {
+  color: var(--muted);
+}
+.checkrow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0;
+  cursor: pointer;
+}
+.checkrow input {
+  width: auto;
+  margin: 3px 0 0;
+}
+.scorecard {
+  margin-top: 16px;
+}
+.gradebox {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--mint);
+  background: var(--tint);
+  margin-bottom: 12px;
+}
+.grade {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--canvas);
+  color: var(--mint);
+  font-size: 24px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.gradebox strong {
+  display: block;
+  font-size: 18px;
+  color: var(--text);
+}
+.gradebox small {
+  color: var(--muted);
+}
+.modebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 12px;
+}
+.modebar select {
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.pillbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: 12px;
+}
+.pillbtn.active {
+  border-color: var(--mint);
+  background: var(--tint);
+  color: var(--mint);
+}
+.chiprow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.chip {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--canvas);
+  font-size: 12px;
+  color: var(--text);
+}
+.chip:hover {
+  border-color: var(--mint);
+}
+.minichat {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--canvas);
+  padding: 14px;
+  min-height: 210px;
+  max-height: 460px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.miniturn {
+  display: flex;
+}
+.miniturn.user {
+  justify-content: flex-end;
+}
+.minibubble {
+  max-width: 88%;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.miniturn.user .minibubble {
+  background: var(--tint);
+  border-color: var(--mint);
+}
+.minicompose {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.minicompose input {
+  flex: 1;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+.feedbackrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+}
+.iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.iconbtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.pipegrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+.pipegrid.single {
+  grid-template-columns: 1fr;
+  margin-bottom: 14px;
+}
+.pipecard {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.pipecard b {
+  color: var(--mint);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.pipecard small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.copybox {
+  position: relative;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--canvas);
+}
+.copybtn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  font-size: 12px;
+  padding: 4px 9px;
+}
+@media (max-width: 850px) {
+  .stepper {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .buildergrid,
+  .pipegrid {
+    grid-template-columns: 1fr;
+  }
+}

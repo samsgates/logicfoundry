@@ -61,7 +61,8 @@ export default function Workbench({
   const [focusBlock, FB] = useState(""),
     [member, MB] = useState(""),
     [memberRole, MR] = useState("author"),
-    [adminData, AD] = useState<Row[]>([]);
+    [adminData, AD] = useState<Row[]>([]),
+    [okfEdit, OE] = useState("");
   const blocks: Row[] = draft?.draft.blocks || [],
     activeBlock = blocks.find((v) => v.id === focusBlock) || blocks[0];
   const sourceRules: Row[] = (draft?.draft.rules || []).filter((v: Row) =>
@@ -108,6 +109,9 @@ export default function Workbench({
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
   const chosen = sources.find((s) => s.id === selected);
+  useEffect(() => {
+    if (chosen) OE(chosen.okf_markdown || "");
+  }, [selected, sources]);
   const buildSelect = (
     <label>
       Build
@@ -295,28 +299,42 @@ export default function Workbench({
                 {chosen.okf_error && (
                   <p className="muted">OKF note: {chosen.okf_error}</p>
                 )}
-                {chosen.okf_markdown && (
+                {chosen.okf_markdown !== undefined && (
                   <details style={{ margin: "12px 0" }}>
                     <summary>
-                      OKF document
+                      OKF document (editable)
                       {chosen.okf_meta?.type ? ` · ${chosen.okf_meta.type}` : ""}
+                      {chosen.verification
+                        ? ` · ${Math.round((chosen.verification.grounded_ratio || 0) * 100)}% anchored`
+                        : ""}
                       {chosen.okf_meta?.tags?.length
                         ? ` · ${chosen.okf_meta.tags.join(", ")}`
                         : ""}
                     </summary>
-                    <pre
-                      style={{
-                        whiteSpace: "pre-wrap",
-                        maxHeight: 360,
-                        overflow: "auto",
-                        marginTop: 8,
-                        padding: 12,
-                        borderRadius: 6,
-                        background: "rgba(128,128,128,0.08)",
-                      }}
-                    >
-                      {chosen.okf_markdown}
-                    </pre>
+                    <textarea
+                      className="code tall"
+                      style={{ marginTop: 8 }}
+                      value={okfEdit}
+                      onChange={(e) => OE(e.target.value)}
+                    />
+                    <div className="actions">
+                      <button
+                        className="primary"
+                        disabled={busy || !okfEdit.trim()}
+                        onClick={() =>
+                          run(async () => {
+                            await json(
+                              root + "/sources/" + chosen.id + "/okf",
+                              "PUT",
+                              { okf_markdown: okfEdit },
+                            );
+                            return "OKF saved and re-verified.";
+                          }, true)
+                        }
+                      >
+                        Save OKF changes
+                      </button>
+                    </div>
                   </details>
                 )}
                 {chosen.blocks?.map((b: Row) => (

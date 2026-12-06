@@ -7,11 +7,21 @@ def main():
     try:
         import resource
 
-        resource.setrlimit(resource.RLIMIT_CPU, (480, 500))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (128 * 1024**2, 128 * 1024**2))
-        resource.setrlimit(resource.RLIMIT_NOFILE, (192, 192))
-        # Keep enough address space for LibreOffice and OCR shared libraries.
-        resource.setrlimit(resource.RLIMIT_AS, (4 * 1024**3, 4 * 1024**3))
+        for lim, soft, hard in [
+            (resource.RLIMIT_CPU, 480, 500),
+            (resource.RLIMIT_FSIZE, 128 * 1024**2, 128 * 1024**2),
+            (resource.RLIMIT_NOFILE, 192, 192),
+            # Keep enough address space for LibreOffice and OCR shared libraries.
+            (resource.RLIMIT_AS, 4 * 1024**3, 4 * 1024**3),
+        ]:
+            try:
+                cur_soft, cur_hard = resource.getrlimit(lim)
+                if cur_hard != resource.RLIM_INFINITY:
+                    hard = min(hard, cur_hard)
+                    soft = min(soft, hard)
+                resource.setrlimit(lim, (soft, hard))
+            except (ValueError, OSError):
+                pass
     except ImportError:
         pass
     from .documents import extract

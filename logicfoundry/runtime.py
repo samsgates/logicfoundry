@@ -1,4 +1,4 @@
-"""Public inference APIs. All UI inference goes through this boundary."""
+"""Public inference APIs (LKM v2 CPU intelligence pipeline). All UI inference goes through this boundary."""
 
 import copy, json, re, time
 from functools import lru_cache
@@ -15,11 +15,35 @@ from .access import (
     permit,
 )
 from .engine import evaluate, parse_query, result
-from .artifact import unpack, retrieve
+from .artifact import unpack, unpack_bundle, retrieve
 from .connectors import external
 from .contracts import Evaluate, Retrieve, ChatRequest
+from .compose import (
+    compose_decision,
+    compose_greeting,
+    compose_retrieval,
+    compose_unsupported,
+    realize_json_output,
+    stream_chunks,
+)
+from .nlu import train_nlu, understand
+from .rank import (
+    DEFAULT_ANSWERABILITY_THRESHOLD,
+    build_tfidf_index,
+    train_reranker,
+)
+from .teacher import compile_knowledge
 
 r = APIRouter()
+
+ALLOWED_SYSTEM_HINTS = {
+    "be concise",
+    "answer in english",
+    "use citations",
+    "be detailed",
+    "use bullet points",
+    "respond in json",
+}
 
 
 def principal(req):
@@ -30,22 +54,54 @@ def principal(req):
     return p
 
 
+def _ensure_v2_extras(model, extras):
+    """Ensure every loaded model (v1.0 or v2.0) has compiled NLU, TF-IDF, reranker, graph & templates cached in memory."""
+    out = dict(extras or {})
+    if not out.get("nlu") or not out.get("tfidf") or not out.get("reranker"):
+        compiled = compile_knowledge(model, use_deepseek=False)
+        out.setdefault("graph", compiled["graph"])
+        out.setdefault("questions_by_block", compiled["questions_by_block"])
+        out.setdefault("answers", compiled["answers"])
+        out.setdefault("templates", compiled["rule_templates"])
+        out.setdefault("nlu", train_nlu(model, compiled))
+        tfidf = out.get("tfidf") or build_tfidf_index(
+            model.get("blocks", []), out["questions_by_block"]
+        )
+        out["tfidf"] = tfidf
+        out.setdefault(
+            "reranker",
+            train_reranker(model.get("blocks", []), out["questions_by_block"], tfidf),
+        )
+    return out
+
+
 @lru_cache(maxsize=12)
+def load_bundle(t, d):
+    model, idx, extras = unpack_bundle(readblob(t, d))
+    return model, idx, _ensure_v2_extras(model, extras)
+
+
 def load(t, d):
-    return unpack(readblob(t, d))
+    model, idx, _ = load_bundle(t, d)
+    return model, idx
 
 
-def resolve(p, name, pinned=None):
+def resolve_bundle(p, name, pinned=None):
     alias = object_for(p, "aliases", name)
     d = pinned or alias["digest"]
     if get(p["tenant"], "revoked", d, True):
         fail(409, "Model withdrawn")
-    m, index = load(p["tenant"], d)
+    m, index, extras = load_bundle(p["tenant"], d)
     allowed = {
         b["id"]
         for b in m["blocks"]
         if not b.get("source") or visible(p, alias["model"], b["source"])
     }
+    return alias, d, m, index, allowed, extras
+
+
+def resolve(p, name, pinned=None):
+    alias, d, m, index, allowed, _ = resolve_bundle(p, name, pinned)
     return alias, d, m, index, allowed
 
 
@@ -131,9 +187,9 @@ def run(p, b, res, extra=None, pinned=None, client_tools=(), call_tool=True):
     }
     dependencies.update(
         e
-        for a in m.get("relations", {}).get("facts", [])
+        for a0 in m.get("relations", {}).get("facts", [])
         + m.get("relations", {}).get("rules", [])
-        for e in a["evidence_ids"]
+        for e in a0["evidence_ids"]
     )
     policy_date = facts.get(g.get("effective_date_field", ""), b.get("as_of"))
     if not policy_date and any(
@@ -205,7 +261,9 @@ def run(p, b, res, extra=None, pinned=None, client_tools=(), call_tool=True):
             {"type": "source", "evidence_id": eid} for eid in ans["citations"]
         ]
         extra_steps.extend(
-            {"type": "observed", "field": k, "value": v} for k, v in facts.items()
+            {"type": "observed", "field": k, "value": v}
+            for k, v in facts.items()
+            if not str(k).startswith("__")
         )
         ans["steps"] = (
             extra_steps
@@ -249,7 +307,7 @@ def native(req: Request, b: Evaluate, res: Response):
 def search(req: Request, b: Retrieve):
     b = b.model_dump(exclude_none=True)
     p = principal(req)
-    a, d, m, db, allowed = resolve(p, b["model"])
+    a, d, m, db, allowed, extras = resolve_bundle(p, b["model"])
     day = (b.get("as_of") or __import__("datetime").date.today().isoformat())[:10]
     allowed.intersection_update(
         x["id"]
@@ -267,6 +325,10 @@ def search(req: Request, b: Retrieve):
             min(100, max(1, int(b.get("limit", 8)))),
             concept_type=b.get("concept_type"),
             tags=b.get("tags"),
+            tfidf_index=extras.get("tfidf"),
+            reranker=extras.get("reranker"),
+            graph=extras.get("graph"),
+            questions_by_block=extras.get("questions_by_block"),
         ),
     }
 
@@ -295,19 +357,31 @@ def evidence(eid: str, model: str, req: Request):
 
 @r.get("/lkm/v1/models/{name}/capabilities")
 def capabilities(name: str, req: Request):
-    a, d, m, db, allowed = resolve(principal(req), name)
+    a, d, m, db, allowed, extras = resolve_bundle(principal(req), name)
+    prompts = []
+    for gname, g in m["goals"].items():
+        if not g.get("auto_okf") and g.get("utterances"):
+            prompts.append(g["utterances"][0])
+    if len(prompts) < 6:
+        for b in m["blocks"]:
+            if b["id"] in allowed:
+                for q in b.get("questions") or []:
+                    if q not in prompts:
+                        prompts.append(q)
+                        break
+            if len(prompts) >= 6:
+                break
     return {
         "model": name,
         "digest": d,
-        "goals": list(m["goals"]),
+        "format": extras.get("format", m.get("format", "lkm/1.0")),
+        "intelligence": "lkm-v2",
+        "goals": [k for k, g in m["goals"].items() if not g.get("auto_okf")],
         "language": "en",
         "tools": list(m["tools"]),
-        "prompts": [
-            g.get("utterances", [name])[0]
-            for name, g in m["goals"].items()
-            if g.get("utterances")
-        ],
+        "prompts": prompts[:6],
         "stream": True,
+        "response_formats": ["text", "json_object", "json_schema"],
         "tool_choice": ["auto", "none"],
         "max_states": 2000,
     }
@@ -329,35 +403,47 @@ def models(req: Request):
     }
 
 
-def render(ans):
-    if ans["status"] == "action_pending":
-        return "The operation is pending verification."
-    if ans["status"] == "action_completed":
-        return "Operation confirmed. " + json.dumps(ans["output"], sort_keys=True)
-    if ans["status"] == "answered":
-        out = ans["output"]
-        txt = (
-            out.get("answer")
-            or out.get("description")
-            or out.get("definition")
-            or ". ".join(
-                k.replace("_", " ").capitalize()
-                + ": "
-                + (", ".join(map(str, v)) if isinstance(v, list) else str(v))
-                for k, v in out.items()
-            )
-        )
-        return (
-            ("Hypothetical result. " if ans.get("hypothetical") else "")
-            + txt
-            + ("  [" + ", ".join(ans["citations"]) + "]" if ans["citations"] else "")
-        )
-    return ans.get("question") or {
-        "conflict": "The available records disagree. This case needs review.",
-        "unsupported": "This question is outside the model’s supported goals.",
-        "invalid_facts": "The supplied case facts are inconsistent.",
-        "limit_reached": "The evaluation reached its resource limit.",
-    }.get(ans["status"], "Additional evidence is required.")
+def render(ans, *, facts=None, templates=None, dialogue_act="decision", style="normal"):
+    return compose_decision(
+        ans,
+        facts=facts,
+        templates=templates,
+        dialogue_act=dialogue_act,
+        style=style,
+    )["text"]
+
+
+def _extract_presentation(messages):
+    style = "normal"
+    want_json = False
+    for x in messages:
+        if x.get("role") == "system":
+            hint = str(x.get("content", "")).lower().strip(". ")
+            if hint not in ALLOWED_SYSTEM_HINTS:
+                fail(400, "Unsupported presentation instruction")
+            if hint == "be concise":
+                style = "concise"
+            elif hint == "be detailed":
+                style = "detailed"
+            elif hint == "use bullet points":
+                style = "bullets"
+            elif hint == "respond in json":
+                want_json = True
+    return style, want_json
+
+
+def _match_why_not(model, goal, target_phrase):
+    if not goal or not target_phrase:
+        return None
+    low = target_phrase.lower().strip()
+    for rule in model.get("rules") or []:
+        if rule["goal"] != goal:
+            continue
+        for v in (rule.get("then") or {}).values():
+            sv = str(v).lower()
+            if sv == low or sv in low or low in sv:
+                return rule["then"]
+    return None
 
 
 @r.post("/v1/chat/completions")
@@ -366,13 +452,29 @@ def chat(req: Request, b: ChatRequest):
     p = principal(req)
     t = p["tenant"]
     res = Response()
-    allowed_keys = {"model", "messages", "tools", "tool_choice", "n", "stream"}
+    allowed_keys = {
+        "model",
+        "messages",
+        "tools",
+        "tool_choice",
+        "n",
+        "stream",
+        "response_format",
+    }
     if (
         set(b) - allowed_keys
         or b.get("n", 1) != 1
         or b.get("tool_choice", "auto") not in ("auto", "none")
     ):
         fail(400, "Unsupported chat option")
+    rf = b.get("response_format")
+    if rf is not None:
+        if not isinstance(rf, dict) or rf.get("type") not in (
+            "text",
+            "json_object",
+            "json_schema",
+        ):
+            fail(400, "Unsupported response_format")
     messages = b.get("messages", [])
     if not isinstance(messages, list) or not messages or len(messages) > 100:
         fail(400, "Provide 1–100 text messages")
@@ -380,13 +482,10 @@ def chat(req: Request, b: ChatRequest):
         x.get("role") not in ("system", "assistant", "user", "tool") for x in messages
     ):
         fail(400, "Unsupported role")
-    if any(
-        x.get("role") == "system"
-        and x.get("content", "").lower().strip(". ")
-        not in ("be concise", "answer in english", "use citations")
-        for x in messages
-    ):
-        fail(400, "Unsupported presentation instruction")
+    style, sys_json = _extract_presentation(messages)
+    if sys_json and rf is None:
+        rf = {"type": "json_object"}
+
     session = req.headers.get("x-lkm-conversation-id")
     state = None
     if session:
@@ -413,7 +512,7 @@ def chat(req: Request, b: ChatRequest):
         ):
             fail(409, "Case changed during tool execution")
         pinned = inv["digest"]
-    a, d, m, db, allowed = resolve(p, b["model"], pinned)
+    a, d, m, db, allowed, extras = resolve_bundle(p, b["model"], pinned)
     names = []
     for item in b.get("tools", []):
         f = item["function"]
@@ -425,6 +524,13 @@ def chat(req: Request, b: ChatRequest):
         ):
             fail(400, "Unregistered function schema")
         names.append(f["name"])
+
+    nlu_info = None
+    composed_frame = None
+    last_topic = state.get("last_topic") if state else None
+    last_entities = list(state.get("last_entities", [])) if state else []
+    requested_mode = "live"
+
     if inv:
         if not any(
             x.get("role") == "assistant"
@@ -482,91 +588,50 @@ def chat(req: Request, b: ChatRequest):
                 inv["id"],
                 inv["rev"],
             )
+        composed_frame = compose_decision(
+            ans,
+            facts={**facts, **extra},
+            templates=extras.get("templates"),
+            style=style,
+        )
     else:
         if last["role"] != "user" or not isinstance(last.get("content"), str):
             fail(400, "Expected user text or matching tool result")
         q = last["content"][:12000]
-        goal, alternatives = parse_query(
-            m, re.sub(r"\b[a-z_]+\s*=\s*[\w.:-]+", "", q, flags=re.I)
+
+        visible_cases = [
+            c
+            for c in listing(t, "cases")
+            if c["project"] == a["project"]
+            and (c.get("readers") is None or p["actor"] in c["readers"])
+        ]
+        nlu_info = understand(
+            m,
+            q,
+            nlu_data=extras.get("nlu"),
+            state=state,
+            messages=messages,
+            cases=visible_cases,
         )
-        facts = dict(state.get("facts", {})) if state else {}
-        cid = state.get("case_id") if state else None
-        case_matches = re.findall(r"\b[A-Za-z]{1,6}-\d+\b", q)
-        possible_cases = set(case_matches)
-        if not possible_cases:
-            for case in listing(t, "cases"):
+        goal = nlu_info["goal"]
+        alternatives = nlu_info["alternatives"]
+        facts = dict(nlu_info["facts"])
+        cid = nlu_info["case_id"]
+        ambiguous_cases = nlu_info["ambiguous_cases"]
+        requested_mode = nlu_info["mode"]
+        dialogue_act = nlu_info["dialogue_act"]
+        if nlu_info["matched_entities"]:
+            last_entities = nlu_info["matched_entities"]
+
+        # Never let implicit natural-language boolean extraction inject connector-authority fields in live mode
+        if requested_mode != "simulate":
+            for fk in list(facts.keys()):
                 if (
-                    case["project"] != a["project"]
-                    or case.get("readers") is not None
-                    and p["actor"] not in case["readers"]
+                    m["fields"].get(fk, {}).get("authority") == "connector"
+                    and not re.search(r"\b" + re.escape(fk) + r"\s*=", q, re.I)
                 ):
-                    continue
-                if any(
-                    re.search(r"\b" + re.escape(alias) + r"\b", q, re.I)
-                    for alias in case.get("aliases", [])
-                ):
-                    possible_cases.add(case["id"])
-        ambiguous_cases = sorted(possible_cases) if len(possible_cases) > 1 else []
-        if len(possible_cases) == 1:
-            cid = next(iter(possible_cases)).upper()
-        requested_mode = "simulate" if re.match(r"^what if\b", q, re.I) else "live"
-        if (
-            not goal
-            and state
-            and (
-                requested_mode == "simulate"
-                or q.lower().startswith(
-                    ("actually", "correction", "why not", "change ")
-                )
-            )
-        ):
-            goal = state.get("goal")
-        pending = state.get("missing", []) if state else []
-        # Restore the goal on stateless SDK history replay for a follow-up.
-        if not goal and not state and len(messages) > 1:
-            for old in reversed(messages[:-1]):
-                if old.get("role") == "user":
-                    previous, _ = parse_query(m, str(old.get("content", "")))
-                    if previous:
-                        goal = previous
-                        break
-        if not goal and state and pending:
-            goal = state["goal"]
-        for k, spec in m["fields"].items():
-            match = re.search(r"\b" + re.escape(k) + r"\s*=\s*([\w.:-]+)", q, re.I)
-            if match:
-                v = match[1]
-                facts[k] = (
-                    int(v)
-                    if spec["type"] == "integer" and v.lstrip("-").isdigit()
-                    else v.lower() == "true"
-                    if spec["type"] == "boolean" and v.lower() in ("true", "false")
-                    else v
-                )
-            if not match:
-                aliases = [k.replace("_", " "), *spec.get("aliases", [])]
-                pattern = "(?:" + "|".join(re.escape(alias) for alias in aliases) + ")"
-                if spec["type"] in ("integer", "date"):
-                    pat = (
-                        r"(-?\d+)"
-                        if spec["type"] == "integer"
-                        else r"(\d{4}-\d{2}-\d{2})"
-                    )
-                    named = re.search(
-                        r"\b" + pattern + r"\s+(?:(?:was|is|on|to)\s+)?" + pat, q, re.I
-                    )
-                    if named:
-                        facts[k] = (
-                            int(named[1]) if spec["type"] == "integer" else named[1]
-                        )
-        if (
-            state
-            and pending
-            and pending[0] in m["fields"]
-            and m["fields"][pending[0]]["type"] == "integer"
-            and q.strip().isdigit()
-        ):
-            facts[pending[0]] = int(q.strip())
+                    facts.pop(fk, None)
+
         action_match = re.fullmatch(
             r"execute ([a-z][a-z0-9_]*) (\{.*\})", q.strip(), re.S
         )
@@ -634,104 +699,170 @@ def chat(req: Request, b: ChatRequest):
                     steps=[{"type": "receipt", "receipt": receipt["id"]}],
                 )
             ans = saveproof(p, a, d, ans, facts)
+            composed_frame = compose_decision(ans, facts=facts, style=style)
         elif ambiguous_cases:
-            ans = saveproof(
-                p,
-                a,
-                d,
-                result(
-                    "clarify",
-                    goal,
-                    missing=["case_id"],
-                    question="Which case did you mean: "
-                    + ", ".join(ambiguous_cases)
-                    + "?",
-                ),
-                {},
+            ans = result(
+                "clarify",
+                goal,
+                missing=["case_id"],
+                question="Which case did you mean: "
+                + ", ".join(ambiguous_cases)
+                + "?",
+                pipeline={"nlu": nlu_info},
             )
+            ans = saveproof(p, a, d, ans, {})
+            composed_frame = compose_decision(ans, style=style)
+        elif nlu_info["route"] == "greeting":
+            composed_frame = compose_greeting(m)
+            ans = result(
+                "answered",
+                "greeting",
+                output={"answer": composed_frame["text"]},
+                pipeline={
+                    "nlu": nlu_info,
+                    "composition": {"frame": "greeting", "style": style},
+                },
+            )
+            ans = saveproof(p, a, d, ans, facts)
+        elif nlu_info["route"] == "clarify_goal" and alternatives:
+            ans = result(
+                "clarify",
+                None,
+                question="Which goal did you mean: " + ", ".join(alternatives) + "?",
+                pipeline={"nlu": nlu_info},
+            )
+            ans = saveproof(p, a, d, ans, facts)
+            composed_frame = compose_decision(ans, style=style)
         elif not goal:
-            if alternatives:
-                ans = result(
-                    "clarify",
-                    None,
-                    question="Which goal did you mean: "
-                    + ", ".join(alternatives)
-                    + "?",
+            # Zero-LLM Hybrid Retrieval + Learned Reranker + Graph Expansion + Composer
+            day = __import__("datetime").date.today().isoformat()
+            valid_allowed = {
+                x["id"]
+                for x in m["blocks"]
+                if x["id"] in allowed
+                and x.get("valid_from", "") <= day
+                and (not x.get("valid_to") or day < x["valid_to"])
+            }
+            reranker = extras.get("reranker") or {}
+            passages = retrieve(
+                m,
+                db,
+                nlu_info["effective_query"],
+                valid_allowed,
+                k=5,
+                tfidf_index=extras.get("tfidf"),
+                reranker=reranker,
+                graph=extras.get("graph"),
+                dialogue_act=dialogue_act,
+                questions_by_block=extras.get("questions_by_block"),
+                use_mmr=True,
+            )
+            answer_threshold = float(
+                reranker.get("threshold", DEFAULT_ANSWERABILITY_THRESHOLD)
+            )
+            top_score = passages[0]["score"] if passages else 0.0
+            top_feats = passages[0].get("features", {}) if passages else {}
+            # Require real lexical/semantic evidence (guards against out-of-scope hallucinations!)
+            has_signal = bool(passages) and (
+                top_score >= answer_threshold
+                and (
+                    top_feats.get("coverage", 0.0) >= 0.18
+                    or top_feats.get("tfidf_cos", 0.0) >= 0.14
+                    or top_feats.get("question_sim", 0.0) >= 0.20
                 )
-            else:
-                # Zero-LLM OKF retrieval fallback: deterministically answer from authorized OKF passages.
-                day = __import__("datetime").date.today().isoformat()
-                valid_allowed = {
-                    x["id"]
-                    for x in m["blocks"]
-                    if x["id"] in allowed
-                    and x.get("valid_from", "") <= day
-                    and (not x.get("valid_to") or day < x["valid_to"])
-                }
-                passages = retrieve(m, db, q, valid_allowed, k=3)
-                if passages:
-                    top_score = passages[0]["score"]
-                    chosen = [
-                        x for x in passages if x["score"] >= top_score * 0.65
-                    ][:3]
-                    formatted = []
-                    for idx_p, x in enumerate(chosen):
-                        title = (x.get("title") or "").strip()
-                        summary = (x.get("summary") or "").strip()
-                        text_body = (x.get("text") or "").strip()
-                        if idx_p == 0:
-                            body = text_body or summary
-                        else:
-                            body = summary or text_body
-                        if title and not body.lower().startswith(title.lower()):
-                            formatted.append(f"{title}: {body}")
-                        else:
-                            formatted.append(body)
-                    ans = result(
-                        "answered",
-                        "knowledge_retrieval",
-                        output={
-                            "answer": "\n\n".join(formatted),
-                            "passages": [
-                                {
-                                    "id": x["id"],
-                                    "title": x.get("title"),
-                                    "summary": x.get("summary"),
-                                    "tags": x.get("tags", []),
-                                    "score": round(x["score"], 4),
-                                }
-                                for x in chosen
-                            ],
-                        },
-                        citations=[x["id"] for x in chosen],
-                        steps=[
+            )
+            if has_signal and dialogue_act != "out_of_scope":
+                chosen = [
+                    x for x in passages if x["score"] >= top_score * 0.55
+                ][:4]
+                composed_frame = compose_retrieval(
+                    nlu_info["effective_query"],
+                    chosen,
+                    dialogue_act=dialogue_act,
+                    answer_bank=extras.get("answers"),
+                    style=style,
+                )
+                last_topic = chosen[0].get("title") or chosen[0]["id"]
+                ans = result(
+                    "answered",
+                    "knowledge_retrieval",
+                    output={
+                        "answer": composed_frame["text"],
+                        "passages": [
                             {
-                                "type": "retrieval",
-                                "evidence_id": x["id"],
-                                "title": x.get("title") or x["id"],
+                                "id": x["id"],
+                                "title": x.get("title"),
+                                "summary": x.get("summary"),
+                                "tags": x.get("tags", []),
                                 "score": round(x["score"], 4),
+                                "rrf_score": x.get("rrf_score"),
+                                "expanded_via": x.get("expanded_via"),
                             }
                             for x in chosen
                         ],
-                    )
-                else:
-                    ans = result(
-                        "unsupported",
-                        None,
-                        question="Supported questions include: "
-                        + "; ".join(
-                            g.get("utterances", [k])[0] for k, g in m["goals"].items()
-                        )
-                        + ".",
-                    )
+                    },
+                    citations=composed_frame["citations"],
+                    steps=[
+                        {
+                            "type": "retrieval",
+                            "evidence_id": x["id"],
+                            "title": x.get("title") or x["id"],
+                            "score": round(x["score"], 4),
+                            "features": x.get("features"),
+                        }
+                        for x in chosen
+                    ],
+                    pipeline={
+                        "nlu": nlu_info,
+                        "retrieval": {
+                            "threshold": answer_threshold,
+                            "top_score": round(top_score, 4),
+                            "candidates": [
+                                {
+                                    "id": x["id"],
+                                    "title": x.get("title") or x["id"],
+                                    "score": round(x["score"], 4),
+                                    "rrf_score": x.get("rrf_score"),
+                                    "features": x.get("features"),
+                                }
+                                for x in passages[:5]
+                            ],
+                        },
+                        "composition": {
+                            "frame": composed_frame["frame"],
+                            "style": style,
+                            "reasons": composed_frame["reasons"],
+                        },
+                    },
+                )
+            else:
+                composed_frame = compose_unsupported(m, passages[:3])
+                ans = result(
+                    "unsupported",
+                    None,
+                    question=composed_frame["text"],
+                    pipeline={
+                        "nlu": nlu_info,
+                        "retrieval": {
+                            "threshold": answer_threshold,
+                            "top_score": round(top_score, 4),
+                            "abstained": True,
+                        },
+                        "composition": {"frame": "unsupported", "style": style},
+                    },
+                )
             ans = saveproof(p, a, d, ans, facts)
         else:
+            why_not_payload = _match_why_not(
+                m, goal, nlu_info.get("why_not_target")
+            )
             base = {
                 "model": b["model"],
                 "goal": goal,
                 "facts": facts,
                 "case_id": cid,
                 "mode": requested_mode,
+                **({"why_not": why_not_payload} if why_not_payload else {}),
             }
             ans = run(
                 p,
@@ -741,6 +872,35 @@ def chat(req: Request, b: ChatRequest):
                 client_tools=names,
                 call_tool=b.get("tool_choice", "auto") != "none",
             )
+            last_topic = goal.replace("_", " ")
+            # Attach pipeline telemetry onto the saved proof result for Inspect drawer
+            composed_frame = compose_decision(
+                ans,
+                facts=facts,
+                templates=extras.get("templates"),
+                dialogue_act=dialogue_act,
+                style=style,
+            )
+            ans["pipeline"] = {
+                "nlu": nlu_info,
+                "composition": {
+                    "frame": composed_frame["frame"],
+                    "style": style,
+                    "reasons": composed_frame["reasons"],
+                },
+            }
+            try:
+                saved_p = get(t, "proofs", ans["trace_id"])
+                put(
+                    t,
+                    "proofs",
+                    {**saved_p, "result": ans},
+                    saved_p["id"],
+                    saved_p["rev"],
+                )
+            except Exception:
+                pass
+
     body = {
         "actor": p["actor"],
         "project": a["project"],
@@ -750,6 +910,8 @@ def chat(req: Request, b: ChatRequest):
         "goal": goal,
         "facts": facts,
         "missing": ans.get("missing", []),
+        "last_topic": last_topic,
+        "last_entities": last_entities,
         "expires": time.time() + 3600,
     }
     if not inv and requested_mode == "simulate":
@@ -768,15 +930,36 @@ def chat(req: Request, b: ChatRequest):
         "X-LKM-Conversation-ID": conversation["id"],
     }
     tc = ans.get("tool_call")
-    msg = {"role": "assistant", "content": None if tc else render(ans)}
+    if tc:
+        rendered_content = None
+    elif rf and rf.get("type") in ("json_object", "json_schema"):
+        rendered_content = realize_json_output(
+            composed_frame or compose_decision(ans, facts=facts, style=style),
+            ans,
+            nlu_info=nlu_info,
+            facts=facts,
+            response_format=rf,
+        )
+    else:
+        rendered_content = (
+            composed_frame["text"]
+            if composed_frame
+            else render(ans, facts=facts, templates=extras.get("templates"), style=style)
+        )
+
+    msg = {"role": "assistant", "content": rendered_content}
     if tc:
         msg["tool_calls"] = [tc]
     reason = "tool_calls" if tc else "stop"
-    base = {"id": "chatcmpl-" + ident(), "model": a["id"], "created": int(time.time())}
+    base_resp = {
+        "id": "chatcmpl-" + ident(),
+        "model": a["id"],
+        "created": int(time.time()),
+    }
     if not b.get("stream"):
         return JSONResponse(
             {
-                **base,
+                **base_resp,
                 "object": "chat.completion",
                 "choices": [{"index": 0, "message": msg, "finish_reason": reason}],
             },
@@ -789,7 +972,7 @@ def chat(req: Request, b: ChatRequest):
                 "data: "
                 + json.dumps(
                     {
-                        **base,
+                        **base_resp,
                         "object": "chat.completion.chunk",
                         "choices": [{"index": 0, "delta": delta, "finish_reason": end}],
                     }
@@ -825,9 +1008,8 @@ def chat(req: Request, b: ChatRequest):
                 }
             )
         else:
-            content = msg["content"]
-            for i in range(0, len(content), 32):
-                yield event({"content": content[i : i + 32]})
+            for chunk in stream_chunks(msg["content"] or ""):
+                yield event({"content": chunk})
         yield event({}, reason)
         yield "data: [DONE]\n\n"
 

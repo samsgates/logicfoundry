@@ -47,6 +47,7 @@ class ChatRequest(Strict):
     tool_choice: Literal["auto", "none"] = "auto"
     n: Literal[1] = 1
     stream: bool = False
+    response_format: dict[str, Any] | None = None
 
 
 class Expression(Strict):

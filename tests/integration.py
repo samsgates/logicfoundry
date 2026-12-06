@@ -23,6 +23,7 @@ def main():
         os.environ.update(
             LF_DATA=tmp,
             LF_DEMO="1",
+            LF_NO_DOTENV="1",
             LF_TEST_LOST_ACK_CASE="C-LOST",
             LF_FIXTURE_URL="http://127.0.0.1:8091",
             NO_PROXY="localhost,127.0.0.1",

@@ -29,12 +29,17 @@ import {
   Terminal,
   ChevronRight,
   LoaderCircle,
+  Sparkles,
+  ThumbsUp,
+  ThumbsDown,
 } from "lucide-react";
 import { api, json, root, Row, Space } from "./client";
 import Workbench from "./workbench";
+import Builder from "./builder";
 import { retrieveEvidence } from "./sdk";
 const nav = [
   ["Playground", MessageSquare],
+  ["Model Builder", Sparkles],
   ["Knowledge", BookOpen],
   ["Model studio", Boxes],
   ["Evaluations", FlaskConical],
@@ -61,8 +66,10 @@ const cards = [
 type Turn = {
   role: "user" | "assistant";
   text: string;
+  query?: string;
   trace?: string;
   proof?: Row;
+  rated?: "up" | "down";
 };
 function Mark({ large = false }: { large?: boolean }) {
   return (
@@ -97,7 +104,8 @@ export default function Home() {
     [cid, C] = useState(""),
     [roleBox, RB] = useState(false),
     [loading, L] = useState(true);
-  const [customPrompts, CP] = useState<string[]>([]);
+  const [customPrompts, CP] = useState<string[]>([]),
+    [jsonOut, JO] = useState(false);
   useEffect(() => {
     if (alias && user)
       json(root + "/models/" + alias + "/capabilities")
@@ -192,16 +200,18 @@ export default function Home() {
           : "No matching passages were found.";
         pr = { passages: out.passages };
       } else {
+        const payload: Row = {
+          model: alias,
+          messages: [
+            ...prior.map((x) => ({ role: x.role, content: x.text })),
+            { role: "user", content: text },
+          ],
+        };
+        if (jsonOut) payload.response_format = { type: "json_object" };
         const r = await api(
           "/v1/chat/completions",
           "POST",
-          {
-            model: alias,
-            messages: [
-              ...prior.map((x) => ({ role: x.role, content: x.text })),
-              { role: "user", content: text },
-            ],
-          },
+          payload,
           cid ? { "X-LKM-Conversation-ID": cid } : {},
         );
         answer = r.data.choices[0].message.content;
@@ -213,7 +223,7 @@ export default function Home() {
       const next: Turn[] = [
         ...prior,
         { role: "user", text },
-        { role: "assistant", text: answer, trace, proof: pr },
+        { role: "assistant", text: answer, query: text, trace, proof: pr },
       ];
       T(next);
       PF(pr || null);
@@ -235,6 +245,26 @@ export default function Home() {
       I(text);
     } finally {
       B(false);
+    }
+  }
+  async function rateTurn(idx: number, rating: "up" | "down") {
+    const t = turns[idx];
+    const dep = space.deployments.find((d) => d.id === alias);
+    const targetMid = dep?.model || mid;
+    if (!t || !targetMid || !t.query) return;
+    try {
+      await json(root + "/models/" + targetMid + "/feedback", "POST", {
+        query: t.query,
+        answer: t.text,
+        goal: t.proof?.result?.goal,
+        output: t.proof?.result?.output,
+        citations: t.proof?.result?.citations || [],
+        facts: t.proof?.facts || {},
+        rating,
+      });
+      T((prev) => prev.map((x, i) => (i === idx ? { ...x, rated: rating } : x)));
+    } catch (e) {
+      E((e as Error).message);
     }
   }
   function changeProject(id: string) {
@@ -529,18 +559,47 @@ export default function Home() {
                       <div key={i} className={"turn " + t.role}>
                         {t.role === "assistant" && <Mark />}
                         <div>
-                          <p>{t.text}</p>
-                          {t.proof && (
-                            <button
-                              className="textlink"
-                              onClick={() => {
-                                PF(t.proof!);
-                                IN(true);
-                              }}
-                            >
-                              <GitBranch size={13} />
-                              View evidence
-                            </button>
+                          <p style={{ whiteSpace: "pre-wrap" }}>{t.text}</p>
+                          {t.role === "assistant" && (
+                            <div className="feedbackrow">
+                              {t.proof && (
+                                <button
+                                  className="textlink"
+                                  onClick={() => {
+                                    PF(t.proof!);
+                                    IN(true);
+                                  }}
+                                >
+                                  <GitBranch size={13} />
+                                  View evidence
+                                </button>
+                              )}
+                              {t.query && (
+                                <>
+                                  <button
+                                    className={
+                                      "iconbtn " + (t.rated === "up" ? "on" : "")
+                                    }
+                                    aria-label="Helpful answer"
+                                    title="Save as good test case"
+                                    onClick={() => rateTurn(i, "up")}
+                                  >
+                                    <ThumbsUp size={13} />
+                                  </button>
+                                  <button
+                                    className={
+                                      "iconbtn " +
+                                      (t.rated === "down" ? "on" : "")
+                                    }
+                                    aria-label="Flag answer"
+                                    title="Flag answer for review"
+                                    onClick={() => rateTurn(i, "down")}
+                                  >
+                                    <ThumbsDown size={13} />
+                                  </button>
+                                </>
+                              )}
+                            </div>
                           )}
                         </div>
                       </div>
@@ -566,10 +625,27 @@ export default function Home() {
                     }}
                   />
                   <div className="composetools">
-                    <button className="plain" onClick={() => P("Knowledge")}>
-                      <BookOpen size={14} />
-                      Knowledge
-                    </button>
+                    <div className="row" style={{ gap: 6 }}>
+                      <button
+                        className="plain"
+                        onClick={() => P("Model Builder")}
+                      >
+                        <Sparkles size={14} />
+                        Builder
+                      </button>
+                      <button className="plain" onClick={() => P("Knowledge")}>
+                        <BookOpen size={14} />
+                        Knowledge
+                      </button>
+                      <button
+                        className={"plain " + (jsonOut ? "on" : "")}
+                        onClick={() => JO(!jsonOut)}
+                        title="Toggle structured JSON output"
+                      >
+                        <Braces size={14} />
+                        {jsonOut ? "JSON" : "Text"}
+                      </button>
+                    </div>
                     <button
                       className="send"
                       disabled={!input.trim() || busy || !alias}
@@ -603,6 +679,61 @@ export default function Home() {
                 </div>
                 {proof ? (
                   <>
+                    {proof.result?.pipeline && (
+                      <div className="pipegrid single">
+                        {proof.result.pipeline.nlu && (
+                          <div className="pipecard">
+                            <b>NLU</b>
+                            <small>
+                              Act:{" "}
+                              <code>
+                                {proof.result.pipeline.nlu.dialogue_act}
+                              </code>{" "}
+                              (
+                              {Math.round(
+                                (proof.result.pipeline.nlu.act_confidence ||
+                                  0) * 100,
+                              )}
+                              %)
+                            </small>
+                            <small>
+                              Route:{" "}
+                              <code>{proof.result.pipeline.nlu.route}</code>
+                              {proof.result.pipeline.nlu.goal
+                                ? ` → ${proof.result.pipeline.nlu.goal}`
+                                : ""}
+                            </small>
+                          </div>
+                        )}
+                        {proof.result.pipeline.retrieval?.candidates && (
+                          <div className="pipecard">
+                            <b>Hybrid RAG + Rerank</b>
+                            {proof.result.pipeline.retrieval.candidates
+                              .slice(0, 3)
+                              .map((c: Row) => (
+                                <small key={c.id}>
+                                  {c.title} [{c.id}] · {c.score}
+                                </small>
+                              ))}
+                          </div>
+                        )}
+                        {proof.result.pipeline.composition && (
+                          <div className="pipecard">
+                            <b>Composer</b>
+                            <small>
+                              Frame:{" "}
+                              <code>
+                                {proof.result.pipeline.composition.frame}
+                              </code>{" "}
+                              · Style:{" "}
+                              <code>
+                                {proof.result.pipeline.composition.style}
+                              </code>
+                            </small>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <p className="meta">Execution trace</p>
                     <pre>{JSON.stringify(proof.result || proof, null, 2)}</pre>
                   </>
@@ -614,6 +745,17 @@ export default function Home() {
               </aside>
             )}
           </div>
+        ) : page === "Model Builder" ? (
+          <Builder
+            {...{ space, user, project, mid, refresh }}
+            setMid={MI}
+            setProject={PR}
+            setAlias={A}
+            openPlayground={(aliasId) => {
+              A(aliasId);
+              newChat();
+            }}
+          />
         ) : (
           <Workbench
             key={page + mid + project + user.actor}

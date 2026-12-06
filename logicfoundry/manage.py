@@ -172,16 +172,33 @@ def seed():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("command", choices=["init", "seed", "key", "member", "schema"])
+    ap.add_argument("command", choices=["init", "seed", "key", "member", "schema", "serve"])
+    ap.add_argument("target", nargs="?", help="Path to .lkm file when using 'serve'")
     ap.add_argument("--tenant", default="demo")
     ap.add_argument("--actor", default="local-developer")
     ap.add_argument("--role", default="developer")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8095)
+    ap.add_argument("--model-name", default=None)
+    ap.add_argument("--no-verify", action="store_true", help="Skip Ed25519 verification for local testing")
     a = ap.parse_args()
     if a.command == "init":
         init()
     elif a.command == "seed":
         init()
         seed()
+    elif a.command == "serve":
+        if not a.target:
+            raise SystemExit("Usage: python -m logicfoundry.manage serve <model.lkm> [--port 8095]")
+        import uvicorn
+        from .standalone import create_standalone_app
+
+        app = create_standalone_app(
+            a.target,
+            model_name=a.model_name,
+            verify_signature=not a.no_verify,
+        )
+        uvicorn.run(app, host=a.host, port=a.port)
     elif a.command in ("member", "key"):
         if not get("_system", "tenants", a.tenant, True):
             put("_system", "tenants", {}, a.tenant)

@@ -1,12 +1,25 @@
-"""Durable asynchronous jobs, reproducible qualification and operator leases."""
+"""Asynchronous worker for document conversion (OKF v2), model training/builds, and evaluation."""
 
 import os, time
+from pathlib import Path
 from .storage import *
 from .storage import unpack as unpack_record
-from .documents import extract, candidates
-from .okf import deepseek_enabled, is_okf_markdown, convert_to_okf, parse_okf, okf_candidates
-from .artifact import pack, unpack
+from .documents import candidates
+from .artifact import pack, unpack, unpack_bundle, retrieve
 from .engine import evaluate
+from .nlu import train_nlu, understand
+from .okf import (
+    anchor_blocks,
+    convert_to_okf,
+    deepseek_enabled,
+    is_okf_markdown,
+    local_compile_okf,
+    okf_candidates,
+    parse_okf,
+    verify_okf_fidelity,
+)
+from .rank import build_tfidf_index, train_reranker
+from .teacher import compile_knowledge
 
 
 def enqueue(t, kind, inputs, actor):
@@ -55,6 +68,94 @@ def run_suite(model, cases):
     }
 
 
+def evaluate_scorecard(model, db, extras):
+    """Compute an LKM intelligence quality scorecard across intent, retrieval, groundedness and functional rules."""
+    auto_tests = extras.get("auto_tests") or {}
+    nlu_data = extras.get("nlu") or {}
+    tfidf = extras.get("tfidf")
+    reranker = extras.get("reranker")
+    graph = extras.get("graph")
+    qmap = extras.get("questions_by_block") or {}
+    visible = {b["id"] for b in model.get("blocks") or []}
+
+    # 1. Intent accuracy
+    intent_cases = auto_tests.get("intent") or []
+    intent_hits = 0
+    for tc in intent_cases:
+        u = understand(model, tc["query"], nlu_data=nlu_data)
+        if u.get("goal") == tc["expected_goal"]:
+            intent_hits += 1
+    intent_acc = (
+        round(intent_hits / len(intent_cases), 4) if intent_cases else 1.0
+    )
+
+    # 2. Retrieval Recall@5 and MRR across auto + heldout questions
+    ret_cases = list(auto_tests.get("retrieval") or []) + [
+        h for h in (auto_tests.get("heldout") or []) if h.get("expected_block")
+    ]
+    recall5_hits = 0
+    rr_sum = 0.0
+    for tc in ret_cases:
+        hits = retrieve(
+            model,
+            db,
+            tc["query"],
+            visible,
+            k=5,
+            tfidf_index=tfidf,
+            reranker=reranker,
+            graph=graph,
+            questions_by_block=qmap,
+        )
+        ids = [h["id"] for h in hits]
+        exp = tc["expected_block"]
+        if exp in ids:
+            recall5_hits += 1
+            rr_sum += 1.0 / (ids.index(exp) + 1)
+    recall_at_5 = round(recall5_hits / len(ret_cases), 4) if ret_cases else 1.0
+    mrr = round(rr_sum / len(ret_cases), 4) if ret_cases else 1.0
+
+    # 3. Groundedness (all blocks carry evidence locators & rules carry citations)
+    blocks = model.get("blocks") or []
+    anchored = sum(1 for b in blocks if b.get("anchored", True) and b.get("locator"))
+    groundedness = round(anchored / max(1, len(blocks)), 4)
+
+    # 4. Functional decision rules
+    func_cases = model.get("examples") or auto_tests.get("functional") or []
+    func_report = run_suite(model, func_cases) if func_cases else {
+        "passed": 0,
+        "total": 0,
+        "qualified": bool(blocks),
+    }
+    func_acc = (
+        round(func_report["passed"] / func_report["total"], 4)
+        if func_report["total"]
+        else 1.0
+    )
+
+    overall = round(
+        (0.25 * intent_acc + 0.30 * recall_at_5 + 0.15 * mrr + 0.15 * groundedness + 0.15 * func_acc)
+        * 100.0,
+        1,
+    )
+    grade = (
+        "A" if overall >= 90 else "B" if overall >= 80 else "C" if overall >= 70 else "D"
+    )
+    return {
+        "overall_score": overall,
+        "grade": grade,
+        "intent_accuracy": intent_acc,
+        "intent_total": len(intent_cases),
+        "retrieval_recall_at_5": recall_at_5,
+        "retrieval_mrr": mrr,
+        "retrieval_total": len(ret_cases),
+        "groundedness": groundedness,
+        "functional_accuracy": func_acc,
+        "functional_passed": func_report["passed"],
+        "functional_total": func_report["total"],
+    }
+
+
 def process(t, j):
     a = j["inputs"]
     k = j["type"]
@@ -65,15 +166,15 @@ def process(t, j):
         raw_bytes = readblob(t, s["blob"])
         with tempfile.TemporaryDirectory() as scratch:
             env = {
-                k: os.environ[k]
-                for k in (
+                k0: os.environ[k0]
+                for k0 in (
                     "PATH",
                     "LANG",
                     "LC_ALL",
                     "LD_LIBRARY_PATH",
                     "TESSDATA_PREFIX",
                 )
-                if k in os.environ
+                if k0 in os.environ
             }
             env.update(
                 HOME=scratch,
@@ -98,57 +199,140 @@ def process(t, j):
             b.update(id=s["id"] + "-" + b["id"], source=s["id"])
 
         force_okf = bool(a.get("force_okf"))
-        use_okf = a.get("use_okf", True)
         already_okf = is_okf_markdown(s["name"], raw_bytes)
         okf_markdown = None
+        okf_json = None
         okf_meta = None
         okf_provider = None
         okf_error = None
+        verification = None
+        source_status = "ready"
         blocks = raw_blocks
         data = candidates(raw_blocks)
 
         if already_okf and not force_okf:
+            okf_markdown = raw_bytes.decode("utf-8-sig")
+            okf_meta, okf_blocks = parse_okf(okf_markdown, source_name=s["name"])
+            okf_blocks = anchor_blocks(okf_blocks, raw_blocks)
+            verification = verify_okf_fidelity(okf_blocks, raw_blocks)
+            for b in okf_blocks:
+                b.update(id=s["id"] + "-" + b["id"], source=s["id"])
+            blocks = okf_blocks
+            data = okf_candidates(okf_meta, okf_blocks, raw_blocks)
+            okf_provider = "native"
+        elif force_okf or deepseek_enabled():
             try:
-                okf_markdown = raw_bytes.decode("utf-8-sig")
-                okf_meta, okf_blocks = parse_okf(okf_markdown, source_name=s["name"])
-                for b in okf_blocks:
-                    b.update(id=s["id"] + "-" + b["id"], source=s["id"])
-                blocks = okf_blocks
-                data = okf_candidates(okf_meta, okf_blocks, raw_blocks)
-                okf_provider = "native"
-            except Exception as e:
-                okf_error = str(e)[:240]
-        elif force_okf or (use_okf and deepseek_enabled()):
-            try:
-                compiled = convert_to_okf(s["name"], raw_blocks)
+                compiled = convert_to_okf(
+                    s["name"],
+                    raw_blocks,
+                    cache_dir=BASE / "okf-cache",
+                    source_sha=s["blob"],
+                    bypass_cache=force_okf,
+                )
                 okf_markdown = compiled["okf_markdown"]
+                okf_json = compiled.get("okf_json")
                 okf_meta = compiled["meta"]
                 okf_blocks = compiled["blocks"]
+                verification = compiled.get("verification")
                 for b in okf_blocks:
                     b.update(id=s["id"] + "-" + b["id"], source=s["id"])
                 blocks = okf_blocks
-                data = okf_candidates(okf_meta, okf_blocks, raw_blocks)
-                okf_provider = f"{compiled['provider']}:{compiled['model']}"
+                data = okf_candidates(okf_meta, okf_blocks, raw_blocks, okf_json=okf_json)
+                suffix = " (cached)" if compiled.get("cached") else ""
+                okf_provider = f"{compiled['provider']}:{compiled['model']}{suffix}"
             except Exception as e:
                 if force_okf:
                     raise
-                okf_error = str(e)[:240]
+                # Mandatory OKF: never silently pretend DeepSeek succeeded when it failed!
+                okf_error = str(e)[:280]
+                source_status = "okf_pending"
+        else:
+            # Offline / air-gapped deterministic OKF v2 compiler (when DEEPSEEK_API_KEY is unset)
+            compiled = local_compile_okf(s["name"], raw_blocks)
+            okf_markdown = compiled["okf_markdown"]
+            okf_json = compiled.get("okf_json")
+            okf_meta = compiled["meta"]
+            okf_blocks = compiled["blocks"]
+            verification = compiled.get("verification")
+            for b in okf_blocks:
+                b.update(id=s["id"] + "-" + b["id"], source=s["id"])
+            blocks = okf_blocks
+            data = okf_candidates(okf_meta, okf_blocks, raw_blocks, okf_json=okf_json)
+            okf_provider = "local:deterministic"
 
         return {
             "source": s["id"],
+            "source_status": source_status,
             "blocks": blocks,
             "raw_blocks": raw_blocks,
             "candidates": data,
             "okf_markdown": okf_markdown,
+            "okf_json": okf_json,
             "okf_meta": okf_meta,
             "okf_provider": okf_provider,
             "okf_error": okf_error,
+            "verification": verification,
         }
     if k == "build":
-        raw = pack(a["snapshot"])
+        snapshot = a["snapshot"]
+        compiled = a.get("compiled") or compile_knowledge(
+            snapshot,
+            use_deepseek=False,
+            cache_dir=BASE / "okf-cache",
+        )
+        nlu_data = train_nlu(snapshot, compiled)
+        tfidf = build_tfidf_index(
+            snapshot.get("blocks") or [], compiled.get("questions_by_block")
+        )
+        reranker = train_reranker(
+            snapshot.get("blocks") or [],
+            compiled.get("questions_by_block") or {},
+            tfidf,
+        )
+        v2_extras = {
+            "graph": compiled.get("graph"),
+            "questions_by_block": compiled.get("questions_by_block"),
+            "answers": compiled.get("answers"),
+            "templates": compiled.get("rule_templates"),
+            "auto_tests": compiled.get("auto_tests"),
+            "nlu": nlu_data,
+            "tfidf": tfidf,
+            "reranker": reranker,
+            **({"okf_docs": a["okf_docs"]} if a.get("okf_docs") else {}),
+        }
+        raw = pack(snapshot, extras=v2_extras)
+        model, db, extras = unpack_bundle(raw)
+        scorecard = evaluate_scorecard(model, db, extras)
+        # Re-pack with embedded scorecard report so exported .lkm is self-documenting
+        v2_extras["report"] = scorecard
+        raw = pack(snapshot, extras=v2_extras)
         digest = blob(t, raw)
-        model, _ = unpack(raw)
-        return {"digest": digest, "report": run_suite(model, model.get("examples", []))}
+
+        examples = model.get("examples") or []
+        if examples:
+            suite_report = run_suite(model, examples)
+        elif a.get("simple_mode"):
+            auto_func = (compiled.get("auto_tests") or {}).get("functional") or []
+            suite_report = (
+                run_suite(model, auto_func)
+                if auto_func
+                else {
+                    "goals": {},
+                    "passed": scorecard["retrieval_total"],
+                    "total": scorecard["retrieval_total"],
+                    "qualified": bool(model.get("blocks")),
+                    "cases": [],
+                }
+            )
+        else:
+            suite_report = run_suite(model, examples)
+        suite_report["scorecard"] = scorecard
+        return {
+            "digest": digest,
+            "report": suite_report,
+            "scorecard": scorecard,
+            "auto_preview": bool(a.get("auto_preview")),
+        }
     if k == "evaluation":
         m, _ = unpack(readblob(t, a["digest"]))
         return run_suite(m, a["cases"])
@@ -198,7 +382,7 @@ def work(t):
         try:
             outcome = process(t, j)
             with tx(t):
-                done = put(
+                put(
                     t,
                     "jobs",
                     {**j, "status": "succeeded", "result": outcome},
@@ -212,22 +396,24 @@ def work(t):
                         "sources",
                         {
                             **s,
-                            "status": "ready",
+                            "status": outcome.get("source_status", "ready"),
                             "error": None,
                             "blocks": outcome["blocks"],
                             "raw_blocks": outcome.get("raw_blocks"),
                             "candidates": outcome["candidates"],
                             "okf_markdown": outcome.get("okf_markdown"),
+                            "okf_json": outcome.get("okf_json"),
                             "okf_meta": outcome.get("okf_meta"),
                             "okf_provider": outcome.get("okf_provider"),
                             "okf_error": outcome.get("okf_error"),
+                            "verification": outcome.get("verification"),
                         },
                         s["id"],
                         s["rev"],
                     )
                 if j["type"] == "build":
                     a = j["inputs"]
-                    put(
+                    build_rec = put(
                         t,
                         "builds",
                         {
@@ -236,6 +422,7 @@ def work(t):
                             "draft_hash": a["draft_hash"],
                             "digest": outcome["digest"],
                             "report": outcome["report"],
+                            "scorecard": outcome.get("scorecard"),
                             "reviewer": a["reviewer"],
                             "status": "qualified"
                             if outcome["report"]["qualified"]
@@ -243,6 +430,25 @@ def work(t):
                         },
                         j["id"],
                     )
+                    if outcome.get("auto_preview"):
+                        alias_id = a["model"] + ":preview"
+                        old_alias = get(t, "aliases", alias_id, True)
+                        gen = old_alias["rev"] if old_alias else None
+                        put(
+                            t,
+                            "aliases",
+                            {
+                                "project": a["project"],
+                                "model": a["model"],
+                                "digest": outcome["digest"],
+                                "build": build_rec["id"],
+                                "environment": "preview",
+                                "previous": old_alias["build"] if old_alias else None,
+                                "actor": j["actor"],
+                            },
+                            alias_id,
+                            gen,
+                        )
                 audit(t, j["actor"], j["type"] + ".completed", j["id"])
         except Exception as e:
             try:

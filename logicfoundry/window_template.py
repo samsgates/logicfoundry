@@ -7,28 +7,38 @@ from .documents import ref, lit, op, slug
 def infer_window(blocks):
     base = extension = fallback = None
     for b in blocks:
-        text = " ".join(b["text"].split()).strip()
-        match = re.fullmatch(
-            r"Use (.+?) when the notice arrives within (\d+) calendar days of the incident\.",
-            text,
-            re.I,
-        )
-        if match:
-            base = (b, match[1], int(match[2]))
-        match = re.fullmatch(
-            r"For a verified (.+?), extend the notice window to (\d+) calendar days\.",
-            text,
-            re.I,
-        )
-        if match:
-            extension = (b, match[1], int(match[2]))
-        match = re.fullmatch(
-            r"Route notices outside the applicable window to (?:a |an )?(.+?)\.",
-            text,
-            re.I,
-        )
-        if match:
-            fallback = (b, match[1])
+        raw_text = str(b.get("text", ""))
+        candidates_text = [" ".join(raw_text.split()).strip()]
+        for line in raw_text.splitlines():
+            clean = re.sub(r"^[-*•]\s*", "", line).strip()
+            if clean:
+                candidates_text.append(clean)
+                for sent in re.split(r"(?<=[.!?])\s+", clean):
+                    sent = sent.strip()
+                    if sent:
+                        candidates_text.append(sent)
+        for text in candidates_text:
+            match = re.fullmatch(
+                r"Use (.+?) when the notice arrives within (\d+) calendar days of the incident\.",
+                text,
+                re.I,
+            )
+            if match:
+                base = (b, match[1], int(match[2]))
+            match = re.fullmatch(
+                r"For a verified (.+?), extend the notice window to (\d+) calendar days\.",
+                text,
+                re.I,
+            )
+            if match:
+                extension = (b, match[1], int(match[2]))
+            match = re.fullmatch(
+                r"Route notices outside the applicable window to (?:a |an )?(.+?)\.",
+                text,
+                re.I,
+            )
+            if match:
+                fallback = (b, match[1])
     if not (base and extension and fallback):
         return None
     b, normal, low = base

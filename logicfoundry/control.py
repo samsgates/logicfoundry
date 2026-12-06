@@ -41,7 +41,72 @@ def checked_draft(p, id):
 
 
 def public_model(m):
-    return {k: v for k, v in m.items() if k not in ("draft", "approval")}
+    return {
+        k: v
+        for k, v in m.items()
+        if k not in ("draft", "approval", "compiled")
+    }
+
+
+def _slugify(name: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")[:60]
+    if not s or not s[0].isalpha():
+        s = "m-" + (s or "model")
+    return s[:62]
+
+
+def _apply_source_into_draft(d: dict, s: dict) -> dict:
+    """Apply a single ready source's OKF blocks & candidates into draft dict cleanly."""
+    sid = s["id"]
+    prev_source_ids = {b["id"] for b in d["blocks"] if b.get("source") == sid}
+    if prev_source_ids:
+        d["blocks"] = [b for b in d["blocks"] if b["id"] not in prev_source_ids]
+        d["rules"] = [
+            r
+            for r in d["rules"]
+            if not (set(r.get("evidence_ids", [])) & prev_source_ids)
+        ]
+        d["issues"] = [
+            iss for iss in d["issues"] if iss.get("block") not in prev_source_ids
+        ]
+        d["goals"] = {
+            gk: gv
+            for gk, gv in d["goals"].items()
+            if not (set(gv.get("evidence", [])) & prev_source_ids)
+        }
+    v = s.get("candidates") or {
+        "fields": {},
+        "goals": {},
+        "rules": [],
+        "issues": [],
+    }
+    existing_block_ids = {b["id"] for b in d["blocks"]}
+    for b in s.get("blocks") or []:
+        if b["id"] not in existing_block_ids:
+            d["blocks"].append(b)
+            existing_block_ids.add(b["id"])
+    existing_rule_ids = {r["rule_id"] for r in d["rules"]}
+    for r in v.get("rules") or []:
+        rid = r["rule_id"]
+        if rid in existing_rule_ids:
+            n = 2
+            while f"{rid}_{n}" in existing_rule_ids:
+                n += 1
+            r = {**r, "rule_id": f"{rid}_{n}"}
+        existing_rule_ids.add(r["rule_id"])
+        d["rules"].append(r)
+    d["issues"] += v.get("issues") or []
+    d["fields"].update(v.get("fields") or {})
+    d["goals"].update(v.get("goals") or {})
+    if v.get("aliases"):
+        d.setdefault("aliases", {}).update(v["aliases"])
+    if v.get("entities"):
+        existing_ents = {e["id"]: e for e in d.get("entities") or [] if e.get("id")}
+        for ent in v["entities"]:
+            if ent.get("id"):
+                existing_ents[ent["id"]] = ent
+        d["entities"] = list(existing_ents.values())
+    return d
 
 
 @r.get("/workspace")
@@ -95,6 +160,98 @@ def model(req: Request, b: dict):
             i,
         )
     )
+
+
+@r.post("/quick-models", status_code=201)
+def quick_model(req: Request, b: dict):
+    """Step 1: Create (or reuse) a project and model in a single call, defaulting to Simple mode."""
+    p = principal(req)
+    write(p)
+    name = str(b.get("name") or "").strip()[:120]
+    if not name:
+        fail(422, "Provide a model name")
+    mid = clean_slug(b.get("slug") or _slugify(name))
+    proj_id = b.get("project")
+    workflow_mode = b.get("workflow_mode", "simple")
+    if workflow_mode not in ("simple", "governed"):
+        fail(422, "workflow_mode must be 'simple' or 'governed'")
+    if proj_id:
+        proj = get(p["tenant"], "projects", proj_id, True)
+        if proj:
+            scope(p, proj["id"])
+        else:
+            proj_slug = clean_slug(proj_id)
+            scope(p, proj_slug)
+            proj = put(
+                p["tenant"],
+                "projects",
+                {
+                    "name": str(b.get("project_name") or name)[:120],
+                    "owner": p["actor"],
+                    "language": "en",
+                    "workflow_mode": workflow_mode,
+                },
+                proj_slug,
+            )
+    else:
+        proj_slug = clean_slug(_slugify(b.get("project_name") or name))
+        scope(p, proj_slug)
+        proj = get(p["tenant"], "projects", proj_slug, True)
+        if not proj:
+            proj = put(
+                p["tenant"],
+                "projects",
+                {
+                    "name": str(b.get("project_name") or name)[:120],
+                    "owner": p["actor"],
+                    "language": "en",
+                    "workflow_mode": workflow_mode,
+                },
+                proj_slug,
+            )
+    sample_qs = [
+        str(q).strip()
+        for q in (b.get("sample_questions") or [])
+        if isinstance(q, str) and q.strip()
+    ][:20]
+    created = put(
+        p["tenant"],
+        "models",
+        {
+            "name": name,
+            "description": str(b.get("description") or "").strip()[:400],
+            "project": proj["id"],
+            "workflow_mode": workflow_mode,
+            "sample_questions": sample_qs,
+            "draft": empty(),
+            "author": p["actor"],
+            "approval": None,
+        },
+        mid,
+    )
+    audit(p["tenant"], p["actor"], "model.quick_create", mid)
+    return {"project": proj, "model": public_model(created)}
+
+
+@r.patch("/models/{mid}/settings")
+def model_settings(mid: str, req: Request, b: dict):
+    p = principal(req)
+    write(p)
+    m = checked_draft(p, mid)
+    updates = {}
+    if "workflow_mode" in b:
+        if b["workflow_mode"] not in ("simple", "governed"):
+            fail(422, "workflow_mode must be 'simple' or 'governed'")
+        updates["workflow_mode"] = b["workflow_mode"]
+    if "name" in b and str(b["name"]).strip():
+        updates["name"] = str(b["name"]).strip()[:120]
+    if "description" in b:
+        updates["description"] = str(b["description"] or "").strip()[:400]
+    if "sample_questions" in b and isinstance(b["sample_questions"], list):
+        updates["sample_questions"] = [
+            str(q).strip() for q in b["sample_questions"] if isinstance(q, str) and q.strip()
+        ][:20]
+    return public_model(put(p["tenant"], "models", {**m, **updates}, mid, m["rev"]))
 
 
 @r.get("/models/{mid}/draft")
@@ -218,6 +375,48 @@ def source_okf(sid: str, req: Request):
     )
 
 
+@r.put("/sources/{sid}/okf")
+def update_source_okf(sid: str, req: Request, b: dict):
+    """Step 2: Save user-edited OKF Markdown, re-parse, re-anchor, re-verify fidelity & extract candidates."""
+    p = principal(req)
+    write(p)
+    s = object_for(p, "sources", sid)
+    if not visible(p, s["model"], sid):
+        fail(404, "Resource unavailable")
+    md_text = str(b.get("okf_markdown") or "")
+    if not md_text.strip():
+        fail(422, "OKF Markdown cannot be empty")
+    from .okf import anchor_blocks, okf_candidates, parse_okf, verify_okf_fidelity
+
+    meta, okf_blocks = parse_okf(md_text, source_name=s["name"])
+    raw_blocks = s.get("raw_blocks") or []
+    okf_blocks = anchor_blocks(okf_blocks, raw_blocks)
+    verification = verify_okf_fidelity(okf_blocks, raw_blocks)
+    for blk in okf_blocks:
+        blk.update(id=s["id"] + "-" + blk["id"], source=s["id"])
+    data = okf_candidates(meta, okf_blocks, raw_blocks)
+    updated = put(
+        p["tenant"],
+        "sources",
+        {
+            **s,
+            "status": "ready",
+            "error": None,
+            "okf_error": None,
+            "okf_markdown": md_text,
+            "okf_meta": meta,
+            "okf_provider": "edited",
+            "blocks": okf_blocks,
+            "candidates": data,
+            "verification": verification,
+        },
+        s["id"],
+        s["rev"],
+    )
+    audit(p["tenant"], p["actor"], "source.okf_edited", sid)
+    return updated
+
+
 @r.post("/sources/{sid}/convert-okf", status_code=202)
 def convert_source_okf(sid: str, req: Request):
     p = principal(req)
@@ -255,11 +454,11 @@ def convert_source_okf(sid: str, req: Request):
 @r.get("/okf/status")
 def okf_status(req: Request):
     principal(req)
-    from .okf import deepseek_enabled, DEFAULT_MODEL
+    from .okf import deepseek_enabled, deepseek_model
 
     return {
         "deepseek_configured": deepseek_enabled(),
-        "model": os.getenv("DEEPSEEK_MODEL", DEFAULT_MODEL),
+        "model": deepseek_model(),
     }
 
 
@@ -292,33 +491,10 @@ def apply_source(sid: str, req: Request):
     if s["status"] != "ready":
         fail(409, "Source is still processing")
     d = copy.deepcopy(m["draft"])
-    old_ids = {b["id"] for b in d["blocks"]}
-    new_block_ids = {b["id"] for b in s["blocks"]}
-    if new_block_ids and new_block_ids <= old_ids:
+    existing_for_source = [b for b in d["blocks"] if b.get("source") == sid]
+    if existing_for_source and existing_for_source == s.get("blocks"):
         return m
-    # If this source was previously applied (e.g. raw blocks before OKF conversion), replace its prior blocks/rules/goals cleanly.
-    prev_source_ids = {b["id"] for b in d["blocks"] if b.get("source") == sid}
-    if prev_source_ids:
-        d["blocks"] = [b for b in d["blocks"] if b["id"] not in prev_source_ids]
-        d["rules"] = [
-            r for r in d["rules"] if not (set(r.get("evidence_ids", [])) & prev_source_ids)
-        ]
-        d["issues"] = [
-            iss for iss in d["issues"] if iss.get("block") not in prev_source_ids
-        ]
-        d["goals"] = {
-            gk: gv
-            for gk, gv in d["goals"].items()
-            if not (set(gv.get("evidence", [])) & prev_source_ids)
-        }
-    v = s["candidates"]
-    d["blocks"] += s["blocks"]
-    d["rules"] += v["rules"]
-    d["issues"] += v["issues"]
-    d["fields"].update(v["fields"])
-    d["goals"].update(v["goals"])
-    if v.get("aliases"):
-        d.setdefault("aliases", {}).update(v["aliases"])
+    d = _apply_source_into_draft(d, s)
     from .window_template import infer_window
 
     derived = infer_window(d["blocks"])
@@ -336,6 +512,268 @@ def apply_source(sid: str, req: Request):
         {**m, "draft": d, "author": p["actor"], "approval": None},
         m["id"],
         m["rev"],
+    )
+
+
+@r.post("/models/{mid}/compile")
+def compile_model(mid: str, req: Request, b: dict | None = None):
+    """Step 3: Compile all ready OKF sources into draft + Knowledge Compiler + Teacher pass + report."""
+    p = principal(req)
+    write(p)
+    body = b or {}
+    m = checked_draft(p, mid)
+    model_sources = [s for s in itemlist(p, "sources") if s["model"] == mid]
+    ready_sources = [s for s in model_sources if s.get("status") == "ready"]
+    pending_sources = [
+        {"id": s["id"], "name": s["name"], "status": s.get("status"), "error": s.get("okf_error") or s.get("error")}
+        for s in model_sources
+        if s.get("status") != "ready"
+    ]
+    d = copy.deepcopy(m["draft"])
+    rule_templates: dict[str, str] = {}
+    fidelity_warnings: list[dict] = []
+
+    for s in ready_sources:
+        d = _apply_source_into_draft(d, s)
+        for rid, tpl in ((s.get("candidates") or {}).get("rule_templates") or {}).items():
+            rule_templates[rid] = tpl
+        ver = s.get("verification") or {}
+        for w in ver.get("fidelity_warnings") or []:
+            fidelity_warnings.append({**w, "source": s["name"], "source_id": s["id"]})
+
+    from .window_template import infer_window
+    from .teacher import compile_knowledge
+
+    derived = infer_window(d["blocks"])
+    if derived:
+        new_ids = {r["rule_id"] for r in derived["rules"]}
+        d["rules"] = [r for r in d["rules"] if r["rule_id"] not in new_ids] + derived[
+            "rules"
+        ]
+        for key, spec in derived["fields"].items():
+            d["fields"].setdefault(key, spec)
+        d["goals"].update(derived["goals"])
+
+    simple = m.get("workflow_mode", "simple") == "simple"
+    auto_approve = body.get("auto_approve_passages", simple)
+    warn_blocks = {w.get("section_id") for w in fidelity_warnings}
+    if auto_approve:
+        for blk in d["blocks"]:
+            if blk.get("disposition", "unreviewed") == "unreviewed":
+                blk["disposition"] = "approved"
+
+    use_teacher = bool(body.get("use_deepseek_teacher", False))
+    compiled = compile_knowledge(
+        d,
+        use_deepseek=use_teacher,
+        cache_dir=BASE / "okf-cache",
+        existing_rule_templates=rule_templates,
+    )
+
+    total_blocks = len(d["blocks"])
+    anchored_blocks = sum(1 for blk in d["blocks"] if blk.get("anchored", True))
+    approved_blocks = sum(
+        1
+        for blk in d["blocks"]
+        if blk.get("disposition") in ("approved", "illustrative", "reference", "excluded")
+    )
+    compile_report = {
+        **compiled["stats"],
+        "sources_total": len(model_sources),
+        "sources_compiled": len(ready_sources),
+        "sources_pending": pending_sources,
+        "teacher_status": compiled["teacher_status"],
+        "grounded_pct": round(100.0 * anchored_blocks / max(1, total_blocks), 1),
+        "coverage_pct": round(100.0 * approved_blocks / max(1, total_blocks), 1),
+        "warnings": [
+            *fidelity_warnings,
+            *[
+                {"section_id": iss.get("block"), "reason": iss.get("message", "Issue")}
+                for iss in d.get("issues") or []
+            ],
+        ],
+        "compiled_at": time.time(),
+    }
+
+    updated = put(
+        p["tenant"],
+        "models",
+        {
+            **m,
+            "draft": d,
+            "compiled": compiled,
+            "compile_report": compile_report,
+            "author": p["actor"],
+            "approval": None,
+        },
+        mid,
+        m["rev"],
+    )
+    audit(p["tenant"], p["actor"], "model.compile", mid)
+    return {
+        "model": public_model(updated),
+        "draft_rev": updated["rev"],
+        "report": compile_report,
+    }
+
+
+@r.post("/models/{mid}/quick-build", status_code=202)
+def quick_build(mid: str, req: Request, b: dict | None = None):
+    """Step 4: One-click build for Simple mode — auto-approves, trains CPU NLU/Reranker, packs .lkm v2 & publishes :preview."""
+    p = principal(req)
+    permit(p, "author", "operator", "reviewer")
+    body = b or {}
+    m = checked_draft(p, mid)
+    d = copy.deepcopy(m["draft"])
+    simple = m.get("workflow_mode", "simple") == "simple"
+
+    if not d.get("blocks"):
+        fail(409, "Add and compile at least one knowledge source before building")
+
+    if simple:
+        for blk in d["blocks"]:
+            if blk.get("disposition") not in ("approved", "illustrative", "reference", "excluded"):
+                blk["disposition"] = "approved"
+        validate(d)
+        digest = sha(canonical(d))
+        approval = {
+            "digest": digest,
+            "actor": p["actor"],
+            "reason": "Auto-approved in Simple mode",
+            "approved": True,
+        }
+        m = put(
+            p["tenant"],
+            "models",
+            {**m, "draft": d, "approval": approval},
+            mid,
+            m["rev"],
+        )
+    else:
+        approval = m.get("approval") or {}
+        digest = sha(canonical(m["draft"]))
+        if not approval.get("approved") or approval["digest"] != digest:
+            fail(409, "Governed mode requires reviewer approval before building")
+
+    okf_docs = {
+        s["name"]: s["okf_markdown"]
+        for s in itemlist(p, "sources")
+        if s["model"] == mid and s.get("okf_markdown")
+    }
+    inputs = {
+        "model": m["id"],
+        "project": m["project"],
+        "snapshot": m["draft"],
+        "draft_hash": digest,
+        "reviewer": (m.get("approval") or {}).get("actor", p["actor"]),
+        "compiled": m.get("compiled"),
+        "okf_docs": okf_docs,
+        "auto_preview": bool(body.get("auto_preview", True)),
+        "simple_mode": simple,
+    }
+    j = enqueue(p["tenant"], "build", inputs, p["actor"])
+    return {
+        "id": j["id"],
+        "status": j["status"],
+        "preview_alias": f"{mid}:preview",
+    }
+
+
+@r.post("/models/{mid}/feedback", status_code=201)
+def record_feedback(mid: str, req: Request, b: dict):
+    """Step 5: Save Playground thumbs-up/down turn as feedback & optional eval test case."""
+    p = principal(req)
+    m = checked_draft(p, mid)
+    rating = str(b.get("rating") or "up").lower()
+    if rating not in ("up", "down"):
+        fail(422, "rating must be 'up' or 'down'")
+    query = str(b.get("query") or "").strip()
+    if not query:
+        fail(422, "query is required")
+    rec = put(
+        p["tenant"],
+        "feedback",
+        {
+            "model": mid,
+            "project": m["project"],
+            "actor": p["actor"],
+            "query": query,
+            "answer": str(b.get("answer") or "")[:2000],
+            "goal": b.get("goal"),
+            "citations": list(b.get("citations") or []),
+            "facts": b.get("facts") or {},
+            "rating": rating,
+            "note": str(b.get("note") or "")[:400],
+        },
+    )
+    added_example = False
+    if (
+        rating == "up"
+        and p["role"] in ("author", "admin", "reviewer")
+        and b.get("goal")
+        and b.get("goal") in m["draft"]["goals"]
+        and b.get("output") is not None
+    ):
+        d = copy.deepcopy(m["draft"])
+        example = {
+            "goal": b["goal"],
+            "facts": b.get("facts") or {},
+            "status": "answered",
+            "output": b["output"],
+            **({"citations": b["citations"]} if b.get("citations") else {}),
+        }
+        if example not in d["examples"]:
+            d["examples"].append(example)
+            put(p["tenant"], "models", {**m, "draft": d}, mid, m["rev"])
+            added_example = True
+    return {"id": rec["id"], "saved": True, "added_example": added_example}
+
+
+@r.get("/models/{mid}/export-okf")
+def export_okf_bundle(mid: str, req: Request):
+    """Step 6: Export all OKF Markdown documents and compiled concept graph as a clean ZIP."""
+    import zipfile
+
+    p = principal(req)
+    permit(p, "author", "reviewer", "operator")
+    m = checked_draft(p, mid)
+    model_sources = [s for s in itemlist(p, "sources") if s["model"] == mid]
+    buf = io.BytesIO()
+    manifest = {"model": mid, "name": m["name"], "files": []}
+    with zipfile.ZipFile(buf, "w") as z:
+        for s in sorted(model_sources, key=lambda x: x["name"]):
+            if s.get("okf_markdown"):
+                stem = re.sub(r"[^A-Za-z0-9._-]+", "_", re.sub(r"\.[^.]+$", "", s["name"]))
+                fname = f"sources/{stem}.okf.md"
+                z.writestr(
+                    zipfile.ZipInfo(fname, date_time=(1980, 1, 1, 0, 0, 0)),
+                    s["okf_markdown"].encode("utf-8"),
+                )
+                manifest["files"].append(fname)
+        from .artifact import _render_domain_okf
+
+        if m["draft"].get("blocks"):
+            z.writestr(
+                zipfile.ZipInfo("domain.okf.md", date_time=(1980, 1, 1, 0, 0, 0)),
+                _render_domain_okf(m["draft"]),
+            )
+            manifest["files"].append("domain.okf.md")
+        if m.get("compiled"):
+            z.writestr(
+                zipfile.ZipInfo("knowledge_graph.json", date_time=(1980, 1, 1, 0, 0, 0)),
+                canonical(m["compiled"].get("graph") or {}),
+            )
+            manifest["files"].append("knowledge_graph.json")
+        z.writestr(
+            zipfile.ZipInfo("manifest.json", date_time=(1980, 1, 1, 0, 0, 0)),
+            canonical(manifest),
+        )
+    return Response(
+        buf.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{mid}-okf.zip"'
+        },
     )
 
 
@@ -402,6 +840,7 @@ def build(req: Request, b: dict):
         "snapshot": m["draft"],
         "draft_hash": digest,
         "reviewer": approval["actor"],
+        "compiled": m.get("compiled"),
     }
     with tx(p["tenant"]):
         cache = sha((p["actor"] + "|build|" + str(key)).encode())
@@ -423,9 +862,22 @@ def build(req: Request, b: dict):
 def job(jid: str, req: Request):
     p = principal(req)
     j = object_for(p, "jobs", jid)
-    return {
+    out = {
         k: j.get(k) for k in ("id", "status", "type", "attempts", "error", "created_at")
     }
+    if j.get("status") == "succeeded" and isinstance(j.get("result"), dict):
+        res = j["result"]
+        if res.get("scorecard"):
+            out["scorecard"] = res["scorecard"]
+        if res.get("digest"):
+            out["digest"] = res["digest"]
+        if res.get("source_status"):
+            out["source_status"] = res["source_status"]
+        if res.get("okf_error"):
+            out["okf_error"] = res["okf_error"]
+        if res.get("verification"):
+            out["verification"] = res["verification"]
+    return out
 
 
 @r.post("/jobs/{jid}/cancel")
@@ -580,7 +1032,9 @@ def export(bid: str, req: Request):
     return Response(
         raw,
         media_type="application/zip",
-        headers={"Content-Disposition": "attachment; filename=model.lkm"},
+        headers={
+            "Content-Disposition": f'attachment; filename="{b["model"]}.lkm"'
+        },
     )
 
 
